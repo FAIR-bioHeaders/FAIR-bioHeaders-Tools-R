@@ -3,7 +3,7 @@
 ## Current repository context
 
 This is the R language client for the FAIR BioHeaders toolkit (`FAIRbioHeadersTools`).
-It provides R interfaces to FAIR BioHeader header reading, writing, and validation.
+It is currently a package foundation; R interfaces for FAIR BioHeader header reading, writing, and validation are planned, not implemented here.
 Reference [`LICENSE`](LICENSE) for scope. This repo carries both historical USDA public-domain
 material (through February 2025) and MPL-2.0 contributions from March 2025 onward; the
 `DESCRIPTION` License field must use the pipe form `MPL-2.0 | file LICENSE` — not `+`,
