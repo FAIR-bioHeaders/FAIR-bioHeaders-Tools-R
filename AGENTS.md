@@ -10,7 +10,7 @@ material (through February 2025) and MPL-2.0 contributions from March 2025 onwar
 which R parses as an additional restriction. See [maintainer licensing policy](#licensing-policy).
 
 Read [`README.md`](README.md) and current code before editing. Verify changes with
-`tools::check()`, `devtools::test()` or `R CMD check`, and the conformance vector suite
+`devtools::check()`, `devtools::test()` or `R CMD check`, and the conformance vector suite
 from a pinned specification checkout. Document checked vectors, validator versions and
 environment limitations in each PR. Do not invent schema values, SeqCol digests, biological
 relationships, metadata author identities or publication records.
