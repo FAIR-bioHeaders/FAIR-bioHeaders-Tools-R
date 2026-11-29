@@ -3,7 +3,7 @@
 ## Current repository context
 
 This is the R language client for the FAIR BioHeaders toolkit (`FAIRbioHeadersTools`).
-It is currently a package foundation; R interfaces for FAIR BioHeader header reading, writing, and validation are planned, not implemented here.
+It provides native R interfaces for FAIR BioHeader header reading, checksum verification, and contract validation, with a vendored C digest/gzip core in `src/` and R-side validation through `jsonvalidate`/V8.
 Reference [`LICENSE`](LICENSE) for scope. This repo carries both historical USDA public-domain
 material (through February 2025) and MPL-2.0 contributions from March 2025 onward; the
 `DESCRIPTION` License field must use the pipe form `MPL-2.0 | file LICENSE` — not `+`,
@@ -130,6 +130,51 @@ Default merge gates: cross-family approval; current-head green CI; all reviews d
 Project routing and completion: see [`docs/PROJECT-ROUTING.md`](https://github.com/FAIR-bioHeaders/FAIR-bioHeaders-Specification/blob/eba27b722b68d9adf3aac27aa0aad9fe1907d086/docs/PROJECT-ROUTING.md). A Done column alone is insufficient; verify external/human/publication requirements and preserve history. Do not waive acceptance silently.
 
 ` + "\n"
+## Native language and dependency boundary
+
+The intended native toolchain for this repository is **Rust and R** for
+implementation, tests and executable CI validation logic. The current native
+code is R plus the vendored C digest/gzip core in `src/` (`DESCRIPTION` declares
+C99/zlib and a C compiler); no Rust code exists in this tree today. The shared
+Rust core and its Rust dependencies are permitted where required. Adopting the
+shared Rust core will also require a deliberate, dated, reviewed update to
+`build.yml`'s "Assert the acceptance path is native" guard, which currently fails
+on `Cargo.toml`.
+
+Native R libraries and standard R build/test/package tools are permitted. GitHub
+Actions workflow YAML and ordinary runner/shell orchestration are permitted, but
+test harnesses, conformance runners, packaging checks and executable repository
+validation should use native R or shared Rust tooling. Building, running and
+testing this repository must not require Python or another unrelated language
+runtime merely to support its infrastructure. Authoritative shared conformance
+vectors may be reused as data; do not require another language's implementation
+to execute the native suite, and do not replace the shared vectors with weaker
+local substitutes.
+
+Future agents must identify and justify any proposed unrelated-language runtime
+dependency before introducing it, and record the justification in the relevant
+issue/PR.
+
+**Current compliance (documentation-only observation; this change does not remove
+gaps):** CI and test infrastructure exist on this branch (`.github/workflows/`
+including `build.yml`, `declared-references.yml`, `native-acceptance.yaml`,
+`reader-policy.yml`; `tests/`, `scripts/`, `tools/`). The primary build/test/
+acceptance path is R-only and guarded by `build.yml` against foreign runtimes and
+foreign project files. Observed cross-language runtime dependencies exist in
+control/supplemental paths: `declared-references.yml` `controls` job (no
+`continue-on-error`) runs `python3 scripts/check_reference_controls.py` and
+`python3 -m unittest discover -s .checker/tests -p test_references.py -v` against
+the pinned Specification checker; `declared-references.yml` `advisory` job
+(`continue-on-error: true`) runs `python3 scripts/audit_declared_references.py`;
+`build.yml` `differential-supplemental` job (`continue-on-error: true`) uses
+`actions/setup-python` and runs `python3 tools/differential_hashlib.py` alongside
+`Rscript tools/differential_hashlib.R`. Bounded follow-up: keep supplemental
+Python differentials optional/non-blocking and not required for building, running
+or testing the repository; obtain maintainer disposition for the gated
+`controls` job's Python dependency under this boundary, or replace/isolate it
+behind an explicitly optional, non-required native R/Rust path with a reviewed,
+dated change.
+
 ## Issue tracking and PR process
 
 - Add every issue to the connected Project 9 board ("FAIR BioHeaders — 2026 refresh") and
