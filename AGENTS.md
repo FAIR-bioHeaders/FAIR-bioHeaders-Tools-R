@@ -83,6 +83,33 @@ external account change. Track operational routing in
 FAIR-bioHeaders/FAIR-bioHeaders-Specification#311 and the Zenodo ledger in
 FAIR-bioHeaders/FAIR-bioHeaders-Specification#299.
 
+## Native language and dependency boundary
+
+This repository uses **Rust and R** for implementation, tests and executable CI
+validation logic. Native R libraries and standard R build/test/package tools are
+permitted. The shared Rust core and its Rust dependencies are permitted where
+required. GitHub Actions workflow YAML and ordinary runner/shell orchestration
+are permitted, but test harnesses, conformance runners, packaging checks and
+executable repository validation should use native R or shared Rust tooling.
+
+Building, running and testing this repository must not require Python or another
+unrelated language runtime merely to support its infrastructure. Authoritative
+shared conformance vectors may be reused as data; do not require another
+language's implementation to execute the native suite, and do not replace the
+shared vectors with weaker local substitutes.
+
+Future agents must identify and justify any proposed unrelated-language runtime
+dependency before introducing it, and record the justification in the relevant
+issue/PR.
+
+**Current compliance (documentation-only observation; this change does not remove
+gaps):** no `.github/workflows/`, test, script or conformance-runner
+infrastructure is present on this branch at the time of this edit. No
+cross-language runtime dependency was observed in current build/test/CI entry
+points. Bounded follow-up: when CI, tests, packaging checks or conformance runners
+are added, implement them in native R and/or shared Rust tooling and keep any
+non-R runtime optional, non-required and explicitly justified.
+
 ## Issue tracking and PR process
 
 - Add every issue to the connected Project 9 board ("FAIR BioHeaders — 2026 refresh") and
