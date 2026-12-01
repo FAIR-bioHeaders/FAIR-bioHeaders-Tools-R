@@ -47,7 +47,7 @@ All exported functions will have comprehensive roxygen2 blocks.
 
 ## 4. Technical Constraints and Rust Integration
 - **Ownership**: Post-cutover, all parsing, selection, validation, and checksum logic is implemented in Rust.
-- **Numeric Precision**: R uses `double` for numeric values. The accepted consumer precision boundary is exact integers only up to $2^{53}-1$; values beyond this are treated as approximate.
+- **Numeric Precision**: R's double-precision numeric representation imposes the current consumer exact-integer boundary of $2^{53}-1$. FHT completeness counts above this boundary raise `bh_limit` rather than being validated using rounded values. Preserve this consumer limit through the Rust cutover; it is not a schema maximum.
 - **Encoding**: Inputs are treated as raw bytes or UTF-8 strings.
 
 ## 5. CI and Acceptance Plan
