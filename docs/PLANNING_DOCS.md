@@ -3,7 +3,7 @@
 **Status:** planning artifact for [FAIR-bioHeaders/FAIR-bioHeaders-Tools-R#30](https://github.com/FAIR-bioHeaders/FAIR-bioHeaders-Tools-R/issues/30).
 **Scope:** planning only. No code, documentation source, workflows, package metadata, artifacts, submissions, or releases are changed by this plan.
 
-This plan is grounded in the current `FAIRbioHeadersTools` package as present on `main` (native R + vendored C). It does **not** describe a Rust/extendr backend because that architecture is not present in the current package. Future Rust-core integration is tracked separately in the federation/Tools migration work; if/when that architecture lands with evidence, this plan and the resulting docs must be updated to describe the actual installed package.
+This plan distinguishes the verified current package state (§1, §3) from a conditional target-state documentation plan (§2, §4, §7). The current package has no Rust/extendr backend. If the planned Rust-backed architecture lands, the target-state docs must describe Rust ownership of FH semantics, core and ABI identity, installation requirements, and acceptance through the installed R binding. These are planning requirements, not claims that the backend, binding, or acceptance evidence currently exist; update the plan and resulting docs only when the architecture lands and is evidenced.
 
 ## 1. Inventory of Existing Documentation
 
@@ -50,6 +50,7 @@ For every exported function document: arguments (type/default/purpose), return v
 
 - **Current architecture:** the repository contains a minimal R package foundation with package-level roxygen/Rd help, an empty `NAMESPACE`, and no `src/` implementation. `DESCRIPTION` declares no `Imports`, `Suggests`, or `SystemRequirements`. `docs/CAPABILITY.md` records a standalone capability study, not implemented package functionality; its dependency and backend observations must not be presented as current package requirements or support.
 - **Not present:** no `extendr`/Rust toolchain dependency is declared in the current package; do not document Rust/extendr as the active implementation unless and until that change lands with evidence.
+- **Conditional target state (not implemented or validated):** if the Rust-backed architecture lands, document Rust ownership of FH semantics, the identity/version relationship between the Rust core and R ABI, installation/build requirements, and acceptance through the actual installed R binding. These are target-state planning requirements only.
 - **Precision/typing (R-specific, per accepted R #28 decisions):** R has no `u64`. Do not claim Rust `f64`/`u64` inheritance. The accepted R consumer boundary retains C1 `>2^53-1` as `LIMIT.consumer-integer`; docs must require exact-value preservation/classed precision warnings and a lossless mode for projections where applicable. Document integer/count/offset behavior as actually implemented and evidenced.
 - **Support boundaries (R-specific, per accepted R #28 decisions):** retain unsupported JSON-LD/microdata/model layers even when an engine supports them, unless separately accepted with evidence. Describe FH parsing/selection/validation/checksum semantics according to the actual implementation and supported profiles; do not claim unsupported serializations/model layers. Keep draft-lane behavior opt-in and clearly labeled.
 
@@ -57,7 +58,7 @@ For every exported function document: arguments (type/default/purpose), return v
 
 ### 4.1 Native R Acceptance
 
-- Primary acceptance is R-native and runs through the actual installed package and real binding: `R CMD check`, `testthat`, installed-package behavior, and documented examples as applicable.
+- **Planned target-state acceptance (not implemented or validated):** after the backend and binding exist, primary acceptance is R-native and runs through the actual installed package and real binding: `R CMD check`, `testthat`, installed-package behavior, and documented examples as applicable.
 - Do not treat Rust-only or foreign-driver tests as primary R acceptance. Supplemental cross-language/reference differential jobs, if any, are separately named, non-substituting, and not required for primary R acceptance.
 - Validate against pinned shared conformance vectors/fixtures where applicable, with provenance and receipt guards.
 
@@ -88,7 +89,7 @@ This plan provides prerequisite documentation evidence for [#31](https://github.
 | --- | --- | --- |
 | Inventory roxygen/Rd/README/capability/examples; maintained source/regeneration; exported-function coverage; duplicate/missing alias controls. | §1, §2.1, §6 | NAMESPACE/export inventory, roxygen regeneration process, alias-control checks. |
 | Installation/build prerequisites; supported R/OS/CPU/core/ABI/contracts; public bh_* args/result shapes; conditions/warnings; limits; bytes/string/encoding/NA/null; resource cleanup; upgrade/rollback. | §2.1, §2.2, §3, §6 | Rd/vignette content, installed-package examples, troubleshooting/upgrade notes. |
-| FH semantics Rust-owned? **Current package is native R+vendored C**; preserve consumer support profiles, current numeric precision boundary, explicit unsupported serializations/model layers until separately accepted. | §3 | Architecture statement, R #28 precision/support boundary text, unsupported-case docs. |
+| Conditional target state: Rust-owned FH semantics; preserve consumer support profiles, current numeric precision boundary, and explicit unsupported serializations/model layers until separately accepted. No target backend or acceptance is implemented or validated yet. | §3 | Architecture statement, R #28 precision/support boundary text, unsupported-case docs. |
 | Valid/tampered/unsupported and structured-error examples through installed R package and real binding, with local deterministic fixtures and no fabricated checksum/implied certification. | §2.3, §4 | Installed-package executable examples, fixture provenance. |
 | R-native primary documentation/example/vignette and R CMD check acceptance, including fixture/provenance and assertion/count/receipt/missing-test guards. Foreign/Rust-only drivers cannot determine primary R acceptance. | §4.1, §4.2 | R CMD check/testthat receipts, guard outputs, installed-binding identity. |
 | Future Rd/vignette/link/reference correctness, check warnings/notes dispositions, install/packaging troubleshooting and documentation shipped in exact source/binary candidate; proposed examples not executed evidence. | §4.2, §5, §6 | Check logs, warning/note disposition, packaged-doc verification. |
