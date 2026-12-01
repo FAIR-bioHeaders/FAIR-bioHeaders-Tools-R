@@ -12,7 +12,7 @@ This plan describes the documentation requirements for the *future* Rust-backed 
 - **README.md**: High-level overview.
 - **man/FAIRbioHeadersTools-package.Rd**: Basic package description.
 - **docs/CAPABILITY.md**: Technical capabilities and support matrix.
-- **Gap**: No function-level help pages, no vignettes, no executable examples in documentation.
+- **Existing function help and examples**: R sources contain roxygen2 blocks that generate function-level Rd pages and executable examples in `man/` (for example, `R/read.R` and `man/bh_read.Rd`). Maintain roxygen blocks as the source, preserve existing topics and examples during migration, and audit coverage and duplicate/missing aliases to identify remaining gaps.
 
 ## 3. Documentation Scope and Coverage
 
