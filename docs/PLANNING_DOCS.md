@@ -20,9 +20,9 @@ Gaps to plan for: complete exported-function Rd coverage, vignettes, executable 
 
 ### 2.1 Reference Documentation (Rd/roxygen2)
 
-All exported functions must have comprehensive roxygen2 blocks, regenerated Rd, and alias/duplicate controls. The inventory below is the current NAMESPACE export surface (33 exports); documentation coverage must be tracked against `NAMESPACE`/roxygen exports, not a hand-picked subset.
+All exported functions must have comprehensive roxygen2 blocks, regenerated Rd, and alias/duplicate controls. The current `NAMESPACE` is empty, so there are no existing function exports to inventory. The names below are provisional documentation candidates, not an implemented API; reconcile them against a versioned wrapper artifact before implementation and track coverage against that artifact's exports.
 
-| Area | Current exports (NAMESPACE) | Documentation requirements |
+| Area | Provisional API candidates (not current exports) | Documentation requirements |
 | --- | --- | --- |
 | Read/inspect | `bh_read`, `bh_extract_header`, `bh_types` | Arguments, return shapes, encoding/bytes behavior, supported file forms, errors/warnings. |
 | Select/validate/verify | `bh_select`, `bh_validate`, `bh_verify`, `bh_verify_links`, `bh_checksum` | Selection semantics, validation/verification result shapes, checksum behavior, condition/warning mapping, limits. |
