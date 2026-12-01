@@ -23,9 +23,9 @@ All exported functions will have comprehensive roxygen2 blocks.
     - **Verification**: `bh_verify`, `bh_validate`, `bh_validate_fhgm`, `bh_verify_links`.
     - **Selection**: `bh_select`.
     - **Checksums**: `bh_checksum`, `bh_sha512`, `bh_sha512_256`, `bh_sha512_256_available`, `bh_sha512_256_b64`, `bh_sha512_256_file`, `bh_digest_bytes`, `bh_digest_stream`.
-    - **Metadata/Contracts**: `bh_contracts`, `bh_releases`, `bh_types`, `bh_capability`, `bh_rule_coverage`.
-    - **Draft Lane**: `bh_draft_default_off`, `bh_draft_lane`, `bh_draft_pins`, `bh_draft_vectors`.
-    - **Other**: `bh_parent_links`, `bh_conformance`, `bh_conformance_report`.
+    - **Metadata/Contracts**: `bh_contracts`, `bh_releases`, `bh_types`, `bh_capability`, `bh_rule_coverage`, `bh_dialect_probe`.
+    - **Draft Lane**: `bh_draft_default_off`, `bh_draft_lane`, `bh_draft_pins`, `bh_draft_vectors`, `bh_draft_fhgm_vectors`.
+    - **Other**: `bh_parent_links`, `bh_conformance`, `bh_conformance_report`, `bh_fhgm_models`.
 - **Detailed Content**:
     - **Arguments**: Type, default, and purpose.
     - **Return Values**: Result shapes (e.g., lists, data frames for records).
