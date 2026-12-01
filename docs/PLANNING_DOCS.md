@@ -50,20 +50,23 @@ For every exported function document: arguments (type/default/purpose), return v
 
 - **Current architecture:** native R package with vendored C sources in `src/` (`entry.c`, `gz.c`, `scan.c`, `sha512.c` and headers) and R dependencies declared in `DESCRIPTION` (imports include `digest`, `jsonlite`, `jsonvalidate` (>= 1.5.0), `yaml`; suggests `testthat`, `withr`). `SystemRequirements` declare C99, zlib, and a C compiler for source builds. JSON Schema draft 2020-12 validation is performed through `jsonvalidate`/ajv/V8 as declared by the package; SHA-512/256 and strict gzip/scan behavior are provided by vendored C.
 - **Not present:** no `extendr`/Rust toolchain dependency is declared in the current package; do not document Rust/extendr as the active implementation unless and until that change lands with evidence.
-- **Precision/typing:** R has no `u64`. Document integer/count/offset behavior as it actually exists in the package; do not claim Rust `u64` types. Current accepted consumer limit for exact integer round-trips is 2^53-1 unless implementation and evidence change.
-- **Support boundaries:** FH parsing/selection/validation/checksum semantics must be described according to the actual implementation and supported profiles; do not claim unsupported serializations/model layers. Keep draft-lane behavior opt-in and clearly labeled.
+- **Precision/typing (R-specific, per accepted R #28 decisions):** R has no `u64`. Do not claim Rust `f64`/`u64` inheritance. The accepted R consumer boundary retains C1 `>2^53-1` as `LIMIT.consumer-integer`; docs must require exact-value preservation/classed precision warnings and a lossless mode for projections where applicable. Document integer/count/offset behavior as actually implemented and evidenced.
+- **Support boundaries (R-specific, per accepted R #28 decisions):** retain unsupported JSON-LD/microdata/model layers even when an engine supports them, unless separately accepted with evidence. Describe FH parsing/selection/validation/checksum semantics according to the actual implementation and supported profiles; do not claim unsupported serializations/model layers. Keep draft-lane behavior opt-in and clearly labeled.
 
 ## 4. CI and Acceptance Plan
 
 ### 4.1 Native R Acceptance
 
-- Primary acceptance is R-native: `R CMD check`, `testthat`, installed-package behavior, and documented examples as applicable.
-- Do not treat Rust-only or foreign-driver tests as primary R acceptance. Supplemental cross-language checks, if any, are separately named and non-substituting.
+- Primary acceptance is R-native and runs through the actual installed package and real binding: `R CMD check`, `testthat`, installed-package behavior, and documented examples as applicable.
+- Do not treat Rust-only or foreign-driver tests as primary R acceptance. Supplemental cross-language/reference differential jobs, if any, are separately named, non-substituting, and not required for primary R acceptance.
 - Validate against pinned shared conformance vectors/fixtures where applicable, with provenance and receipt guards.
 
-### 4.2 Verification Guards
+### 4.2 Verification Guards (fail-closed)
 
-- Fixture/provenance and assertion/count/receipt/missing-test guards.
+- Fixture/provenance guards: R-native verification of input/fixture identity (digests/pins/provenance) before acceptance claims.
+- Assertion/count/receipt guards: record expected and executed assertion/test counts; zero/missing/skipped required suites fail acceptance.
+- Missing-test guards: absent required test files/suites/vectors are failures, not passes.
+- Installed-binding identity: record the actual installed package/binding path/version used for acceptance.
 - Check warnings/notes dispositions recorded explicitly.
 - Proposed examples are not executed evidence until run in the required context.
 
@@ -71,8 +74,22 @@ For every exported function document: arguments (type/default/purpose), return v
 
 This plan provides prerequisite documentation evidence for [#31](https://github.com/FAIR-bioHeaders/FAIR-bioHeaders-Tools-R/issues/31) but does not submit/publish. Before CRAN/publication claims: complete exported-function docs, vignettes, executable examples, check cleanly in the required environments, and record exact source/binary candidate evidence.
 
-## 6. Ownership and Handoff
+## 6. Ownership, Maintenance, and Handoff
 
-- Owner for implementation PR(s): assign in #30 before implementation starts.
-- Keep docs versioned with package source; avoid duplicating normative schema text from Specification.
+- **Ownership/versioning:** assign documentation owner in #30 before implementation starts. Keep docs versioned with package source; define maintained roxygen source/regeneration process and duplicate/missing alias controls.
+- **Packaging/shipping:** help/vignettes/reference docs must ship in the exact source/binary candidate being claimed; document build/regeneration steps.
+- **Behavior documentation:** cover NA/null/empty behavior, resource cleanup, conditions/warnings, upgrade/rollback, and installation/troubleshooting.
+- **Links:** prerequisite artifacts [#28](https://github.com/FAIR-bioHeaders/FAIR-bioHeaders-Tools-R/issues/28), [#29](https://github.com/FAIR-bioHeaders/FAIR-bioHeaders-Tools-R/issues/29); CRAN publication planning [#31](https://github.com/FAIR-bioHeaders/FAIR-bioHeaders-Tools-R/issues/31).
 - Any future Rust-core migration requires updating architecture/installation/support docs with evidence; do not pre-announce unavailable backends.
+
+## 7. #30 Criterion-to-section checklist
+
+| #30 acceptance criterion | Plan section | Planned evidence / artifact |
+| --- | --- | --- |
+| Inventory roxygen/Rd/README/capability/examples; maintained source/regeneration; exported-function coverage; duplicate/missing alias controls. | §1, §2.1, §6 | NAMESPACE/export inventory, roxygen regeneration process, alias-control checks. |
+| Installation/build prerequisites; supported R/OS/CPU/core/ABI/contracts; public bh_* args/result shapes; conditions/warnings; limits; bytes/string/encoding/NA/null; resource cleanup; upgrade/rollback. | §2.1, §2.2, §3, §6 | Rd/vignette content, installed-package examples, troubleshooting/upgrade notes. |
+| FH semantics Rust-owned? **Current package is native R+vendored C**; preserve consumer support profiles, current numeric precision boundary, explicit unsupported serializations/model layers until separately accepted. | §3 | Architecture statement, R #28 precision/support boundary text, unsupported-case docs. |
+| Valid/tampered/unsupported and structured-error examples through installed R package and real binding, with local deterministic fixtures and no fabricated checksum/implied certification. | §2.3, §4 | Installed-package executable examples, fixture provenance. |
+| R-native primary documentation/example/vignette and R CMD check acceptance, including fixture/provenance and assertion/count/receipt/missing-test guards. Foreign/Rust-only drivers cannot determine primary R acceptance. | §4.1, §4.2 | R CMD check/testthat receipts, guard outputs, installed-binding identity. |
+| Future Rd/vignette/link/reference correctness, check warnings/notes dispositions, install/packaging troubleshooting and documentation shipped in exact source/binary candidate; proposed examples not executed evidence. | §4.2, §5, §6 | Check logs, warning/note disposition, packaged-doc verification. |
+| Record docs ownership/versioning and required documentation evidence for separate CRAN-publication issue without creating docs files or submitting packages now. | §5, §6 | Owner assignment, versioned doc artifacts, #31 evidence checklist. |
