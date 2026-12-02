@@ -1,0 +1,20 @@
+    Blocking waiting for file lock on package cache mutation
+   Vendoring extendr-api v0.9.0 (/Users/molik/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/extendr-api-0.9.0) to /Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/rust/vendor/extendr-api
+   Vendoring extendr-ffi v0.9.0 (/Users/molik/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/extendr-ffi-0.9.0) to /Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/rust/vendor/extendr-ffi
+   Vendoring extendr-macros v0.9.0 (/Users/molik/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/extendr-macros-0.9.0) to /Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/rust/vendor/extendr-macros
+   Vendoring lazy_static v1.5.1 (/Users/molik/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/lazy_static-1.5.1) to /Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/rust/vendor/lazy_static
+   Vendoring once_cell v1.21.4 (/Users/molik/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/once_cell-1.21.4) to /Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/rust/vendor/once_cell
+   Vendoring paste v1.0.15 (/Users/molik/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/paste-1.0.15) to /Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/rust/vendor/paste
+   Vendoring proc-macro2 v1.0.107 (/Users/molik/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/proc-macro2-1.0.107) to /Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/rust/vendor/proc-macro2
+   Vendoring quote v1.0.47 (/Users/molik/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/quote-1.0.47) to /Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/rust/vendor/quote
+   Vendoring readonly v0.2.14 (/Users/molik/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/readonly-0.2.14) to /Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/rust/vendor/readonly
+   Vendoring syn v2.0.119 (/Users/molik/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/syn-2.0.119) to /Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/rust/vendor/syn-2.0.119
+   Vendoring syn v3.0.10 (/Users/molik/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/syn-3.0.10) to /Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/rust/vendor/syn
+   Vendoring unicode-ident v1.0.27 (/Users/molik/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-ident-1.0.27) to /Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/rust/vendor/unicode-ident
+To use vendored sources, add this to your .cargo/config.toml for this project:
+
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "/Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/rust/vendor"

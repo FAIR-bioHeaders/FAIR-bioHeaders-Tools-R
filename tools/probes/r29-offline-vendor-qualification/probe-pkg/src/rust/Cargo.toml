@@ -1,0 +1,13 @@
+[package]
+name = "r28extendrprobe"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+name = "r28extendrprobe"
+
+[dependencies]
+extendr-api = "=0.9.0"

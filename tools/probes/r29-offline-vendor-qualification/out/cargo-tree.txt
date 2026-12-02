@@ -1,0 +1,22 @@
+0r28extendrprobe v0.0.0 (/Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/rust)
+1extendr-api v0.9.0
+2extendr-ffi v0.9.0
+2extendr-macros v0.9.0 (proc-macro)
+3lazy_static v1.5.1
+3proc-macro2 v1.0.107
+4unicode-ident v1.0.27
+3quote v1.0.47
+4proc-macro2 v1.0.107 (*)
+3syn v2.0.119
+4proc-macro2 v1.0.107 (*)
+4quote v1.0.47 (*)
+4unicode-ident v1.0.27
+2once_cell v1.21.4
+2paste v1.0.15 (proc-macro)
+2readonly v0.2.14 (proc-macro)
+3proc-macro2 v1.0.107 (*)
+3quote v1.0.47 (*)
+3syn v3.0.10
+4proc-macro2 v1.0.107 (*)
+4quote v1.0.47 (*)
+4unicode-ident v1.0.27
