@@ -157,7 +157,8 @@ fn boundary_roundtrip_i64_string(x: String) -> Robj {
     const MAX_SAFE_I64: i64 = 9_007_199_254_740_991; // 2^53 - 1
     match x.trim().parse::<i64>() {
         Ok(v) => {
-            let exceeds = v.abs() > MAX_SAFE_I64;
+            // Avoid i64::MIN.abs() overflow; compare against signed bounds directly.
+            let exceeds = v < -MAX_SAFE_I64 || v > MAX_SAFE_I64;
             list!(
                 status = "ok",
                 input = x,

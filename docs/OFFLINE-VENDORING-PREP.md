@@ -32,7 +32,7 @@ G1 remains **gated/pending** for production R wrapper implementation/cutover (To
 | Rust toolchain qualification baseline | Rust 1.85.0 explicitly compiled for R #28 qualification probe; extendr-api/macros/ffi 0.9.0 (crate-declared rust-version 1.71, MSRV alone insufficient) | OBSERVED in R #28 probe; production pin to be fixed by Tools #210/core-v* + R #29 |
 | Engine source pin | Immutable engine source copy from a `core-v*` tag with provenance file; exact vendored engine version is the pin (no ABI handshake) | PROPOSED baseline (Tools #210 §1-2, R #29 comment 7172863712) |
 | Vendored Rust crates | `src/rust/vendor.tar.xz` produced by `cargo vendor --locked`; includes extendr crates and transitive deps; offline build only | PROPOSED baseline |
-| Build mode | `cargo +<pinned> build --offline --locked -j 2 --release --lib` (or project-approved equivalent); `CARGO_NET_OFFLINE=true`; no crate download, no Rust install during build | PROPOSED baseline |
+| Build mode | `cargo +<pinned> build --offline --locked -j 2 --release --lib` (or project-approved equivalent); `CARGO_NET_OFFLINE=true`; Cargo fetches constrained (Cargo-offline mode, not OS-level network isolation proof) | PROPOSED baseline |
 | configure/configure.win | Find cargo/rustc (including `~/.cargo/bin`), print versions, verify MSRV/pin, fail clearly; never download crates/install Rust | PROPOSED baseline |
 | SystemRequirements (future) | `Cargo (Rust's package manager), rustc (>= 1.85)` plus accurate C compiler/zlib as still needed | PROPOSED baseline; must match actual final package |
 | DESCRIPTION authorship | Vendored crate authorship and licenses recorded per CRAN Rust policy; preserve MPL-2.0 | file LICENSE and provenance split | PROPOSED/REQUIRED |
@@ -45,25 +45,28 @@ The disposable qualification fixture at `tools/probes/r29-offline-vendor-qualifi
 1. **Pin inputs:** select exact Rust toolchain, exact extendr crate versions, exact core `core-v*` tag/commit, and record in a provenance file. Generate/commit `Cargo.lock` (`cargo generate-lockfile`/`cargo update -p ... --precise ...` as needed).
 2. **Vendor (network allowed in this phase only):** `cargo +1.85.0 vendor --locked --manifest-path src/rust/Cargo.toml src/rust/vendor`. Capture vendor output/config. Store `src/rust/vendor-config.toml` with `source.crates-io` replaced by `vendored-sources` directory `vendor`.
 3. **Package vendor:** `tar -C src/rust -cJf src/rust/vendor.tar.xz vendor`. Record SHA-256 of `Cargo.lock`, `vendor.tar.xz`, and provenance metadata.
-4. **Offline build (network disabled):** extract vendor tarball into build src, copy `vendor-config.toml` to `.cargo/config.toml`, set `CARGO_HOME` to clean build-local dir, set `CARGO_NET_OFFLINE=true`, build with `cargo +1.85.0 build --offline --locked --release --lib --manifest-path src/rust/Cargo.toml --target-dir <target>`.
+4. **Offline build (Cargo offline mode):** extract vendor tarball into build src, copy `vendor-config.toml` to `.cargo/config.toml`, set `CARGO_HOME` to clean build-local dir, set `CARGO_NET_OFFLINE=true`, build with `cargo +1.85.0 build --offline --locked --release --lib --manifest-path src/rust/Cargo.toml --target-dir <target>`. This constrains Cargo dependency resolution/fetches; it does **not** prove OS-level network isolation of build scripts, R, or compiler subprocesses. Stronger OS-network-denied qualification is NOT_RUN in this prep slice unless separately executed and documented with controls.
 5. **R package build/install:** `R CMD INSTALL`/`R CMD build` use Makevars/configure that enforce offline/locked build; no crate download/install Rust. Candidate artifact receipts record all identities and hashes.
-6. **Audit:** verify vendor tarball contains expected crates; verify `cargo metadata --offline --locked` resolves; verify no network fetch in logs; verify installed package loads and native checks pass.
+6. **Audit:** verify vendor tarball contains expected crates; verify `cargo metadata --offline --locked` resolves; verify Cargo offline markers in logs (OS-level network denial NOT_RUN unless separately controlled); verify installed package loads and native checks pass; verify negative controls fail closed.
 
-## 2. Genuine offline-build qualification (disposable fixture)
+## 2. Cargo-offline vendoring/build qualification (disposable fixture)
 
 **Fixture:** `tools/probes/r29-offline-vendor-qualification/` (disposable; reuses minimal extendr probe code, not FH wrapper).
 **Receipt:** `tools/probes/r29-offline-vendor-qualification/receipt.json` (machine-readable, R-native generated).
 **Run:** `Rscript tools/probes/r29-offline-vendor-qualification/run-qualification.R`
 
+This is **Cargo-offline qualification**: Cargo dependency resolution/fetches are constrained by `CARGO_NET_OFFLINE=true` and `cargo --offline --locked`. It is **not** OS-level network isolation. Build scripts, R, or compiler subprocesses are not proven network-denied by these flags; no OS-level network-denial control was executed. Stronger OS-network-denied qualification is **NOT_RUN**.
+
 Qualification phases:
 
 | Phase | Network | Enforcement | Evidence |
 |---|---|---|---|
-| Vendor | allowed | `cargo vendor --locked` produces `vendor/`, `vendor.tar.xz`, `vendor-config.toml`, Cargo.lock SHA-256, cargo tree | receipt `phases.vendor` |
-| Offline install/build | disabled by cargo | `CARGO_NET_OFFLINE=true` env + Makevars `cargo ... --offline --locked`; clean build-local CARGO_HOME/config; no registry cache copied in | receipt `phases.offline_install`, install log markers |
-| R-native checks | local | installed package loaded from isolated lib; tests executed through R | receipt `tests`/`summary` |
+| Vendor | allowed | `cargo vendor --locked` produces/validates `vendor/`, `vendor.tar.xz`, `vendor-config.toml`; committed `Cargo.lock` preserved (never regenerated); SHA-256 recorded | receipt `phases.vendor` |
+| Cargo-offline install/build | Cargo offline mode | `CARGO_NET_OFFLINE=true` env + Makevars `cargo ... --offline --locked`; clean build-local CARGO_HOME/TARGET_DIR/VENDOR_DIR per build; packaged `vendor.tar.xz` extracted (not pre-extracted rust/vendor dir); source build caches cleared before install | receipt `phases.offline_install`, install log markers |
+| R-native checks | local | installed package loaded from isolated lib; required case identities enforced fail-closed; missing/duplicate/zero/incomplete cases cannot produce PASS | receipt `tests`/`summary` |
+| Negative controls | local | missing archive fails, corrupt archive fails, summary fail-closed controls (zero/single/duplicate/missing/one-failure => FAIL) | receipt `tests`/negative controls |
 
-Observed result (2026-12-02, local aarch64-apple-darwin23, R 4.6.2, rustc 1.85.0): **19/19 PASS** (`receipt.json`). Phases: vendor artifacts present (Cargo.lock SHA-256 `cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab`, vendor.tar.xz present, cargo tree offline), offline install `CARGO_NET_OFFLINE=true` + `--offline --locked` status 0 with offline markers in install log, R-native installed-package checks passed (raw/NUL/non-UTF8, structured results, error conversion, cleanup drop on success/error, panic->R error boundary, 2^53-1 boundary/lossless string). The fixture validates the offline vendoring/build flow and R-native installed-package checks; it does **not** validate FH semantics or production core parity.
+Observed result (repaired harness, local aarch64-apple-darwin23, R version 4.6.2 (2026-10-29), rustc 1.85.0 (4d91de4e4 2025-02-17)): **26/26 PASS** (`receipt.json`, finished 2026-12-02T16:52:24Z). Required test identities are enforced fail-closed (missing/duplicate/zero/incomplete cannot PASS); negative controls confirm missing/corrupt archive fail and summary accounting is fail-closed. Packaged `vendor.tar.xz` was consumed (`offline_install_used_packaged_archive`), source caches were cleaned before install and Makevars cleaned build-local target/cargo/vendor. Cargo lock preserved (SHA-256 `cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab`). OS-level network isolation is **NOT_RUN** (Cargo-offline mode only). The fixture validates bounded Cargo-offline vendoring/build flow and R-native installed-package checks; it does **not** validate FH semantics, production core parity, G1 completion, CRAN readiness, or broad platform support.
 
 ## 3. Native R checks of installation/loading and relevant artifact/resource/error boundaries
 
@@ -91,7 +94,7 @@ This matrix is factual where observed and explicitly proposed/NOT_RUN otherwise.
 | Alpine/musl | Not claimed for R package; no R-native Alpine evidence | Tier 3/unsupported until native installed-package runtime evidence exists. No claim from cross-compilation or macOS probe. Tools #259 C static archive does not imply extendr/R support. | NOT_RUN / unsupported |
 | libc | glibc/macOS system libc in observed CI | glibc/musl split must be measured separately; staticlib vs cdylib implications differ for extendr packaging | NOT_RUN for musl |
 | Core/binding | C99 + zlib + V8/jsonvalidate | extendr adapter + vendored Rust core staticlib linked into package .so; no fh-ffi for R; exact vendored engine pin | PROPOSED, G1-gated |
-| Offline build | Not applicable (no Rust deps) | `cargo vendor --locked` + `--offline --locked` + CARGO_NET_OFFLINE=true; no network/Rust install during build | Qualification fixture PASS on observed host; production NOT_RUN |
+| Cargo-offline build | Not applicable (no Rust deps) | `cargo vendor --locked` + `--offline --locked` + CARGO_NET_OFFLINE=true; Cargo fetches constrained; stronger OS-network isolation NOT_RUN unless separately evidenced | Qualification fixture PASS on observed host (Cargo-offline mode only); production NOT_RUN |
 | R CMD check --as-cran | PASS in CI (no WARNING gate enforced) | Required on candidate artifacts/platforms; notes/warnings/errors evidenced | CURRENT observed; PROPOSED required per candidate |
 
 ## 5. Source/binary candidate contents, notices/provenance, upgrade/rollback and CRAN #31 handoff

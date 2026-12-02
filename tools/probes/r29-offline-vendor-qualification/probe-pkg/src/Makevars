@@ -13,17 +13,19 @@ CARGOTMP = $(CURDIR)/.cargo
 VENDOR_DIR = $(CURDIR)/vendor
 
 $(STATLIB):
+	echo "=== Clean build: removed target/cargo/vendor ==="
+	rm -Rf "$(CARGOTMP)" "$(VENDOR_DIR)" "$(TARGET_DIR)"
 	mkdir -p "$(CARGOTMP)"
-	if [ -d ./rust/vendor ]; then \
-		echo "=== Using offline vendor directory (rust/vendor) ==="; \
-		rm -Rf "$(VENDOR_DIR)" && cp -R ./rust/vendor "$(VENDOR_DIR)"; \
+	if [ -f ./rust/vendor.tar.xz ]; then \
+		echo "=== Using offline vendor tarball (packaged archive) ==="; \
+		tar xf rust/vendor.tar.xz; \
 		cp rust/vendor-config.toml "$(CARGOTMP)/config.toml"; \
-	elif [ -f ./rust/vendor.tar.xz ]; then \
-		echo "=== Using offline vendor tarball ==="; \
-		rm -Rf "$(VENDOR_DIR)" && tar xf rust/vendor.tar.xz; \
+	elif [ -d ./rust/vendor ]; then \
+		echo "=== FALLBACK: Using offline vendor directory (not packaged archive) ==="; \
+		cp -R ./rust/vendor "$(VENDOR_DIR)"; \
 		cp rust/vendor-config.toml "$(CARGOTMP)/config.toml"; \
 	else \
-		echo "ERROR: no rust/vendor directory or rust/vendor.tar.xz found for offline build" >&2; exit 1; \
+		echo "ERROR: no rust/vendor.tar.xz or rust/vendor directory found for offline build" >&2; exit 1; \
 	fi
 	export CARGO_HOME="$(CARGOTMP)" && \
 	export CARGO_NET_OFFLINE=true && \
