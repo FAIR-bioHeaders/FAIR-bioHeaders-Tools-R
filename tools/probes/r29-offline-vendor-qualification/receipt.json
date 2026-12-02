@@ -1,0 +1,198 @@
+{
+  "probe": "r29-offline-vendor-qualification",
+  "issue": "FAIR-bioHeaders/FAIR-bioHeaders-Tools-R#29",
+  "timestamp_utc": "2026-12-02T16:52:24Z",
+  "g1_note": "G1 remains gated; this is bounded preparation/qualification evidence only. No production wrapper/cutover.",
+  "environment": {
+    "r_version": "R version 4.6.2 (2026-10-29)",
+    "platform": "aarch64-apple-darwin23",
+    "os": "Darwin",
+    "arch": "arm64",
+    "rust_toolchain": "1.85.0",
+    "cargo_version": "cargo 1.85.0 (d73d2caf9 2024-12-31)",
+    "rustc_version": "rustc 1.85.0 (4d91de4e4 2025-02-17)"
+  },
+  "phases": {
+    "vendor": {
+      "name": "vendor",
+      "network_allowed": true,
+      "committed_lock_sha256": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
+      "vendor_status": 0,
+      "tar_status": 0,
+      "post_lock_sha256": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
+      "vendor_tar_bytes": 594152,
+      "vendor_tar_sha256": "3dcc8e54b2524527ac3c9d739c8af4dac07e4f84b0c7419ea593d2bd1c9bb7cc",
+      "cargo_lock_sha256": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
+      "cargo_tree_status": 0,
+      "cargo_tree_offline": true,
+      "cargo_tree_cargo_home": "/Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/out/cargo-home-tree"
+    },
+    "offline_install": {
+      "name": "offline-install",
+      "cargo_offline_enforced": "CARGO_NET_OFFLINE=true + cargo --offline --locked in Makevars; clean CARGOTMP/TARGET_DIR/VENDOR_DIR per build",
+      "os_network_isolation": "NOT_RUN - Cargo offline mode does not prove OS-level network isolation; no OS network-denial control executed",
+      "install_status": 0,
+      "log": "/Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/out/install-offline.log",
+      "lib": "/Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/out/r-lib",
+      "archive_used": true,
+      "pre_install_caches_cleaned": true
+    },
+    "r_native": {
+      "name": "r-native-installed",
+      "loaded": true
+    },
+    "negative_controls": {
+      "name": "negative-controls"
+    }
+  },
+  "tests": [
+    {
+      "name": "vendor_lock_preserved",
+      "ok": true,
+      "committed": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
+      "post": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab"
+    },
+    {
+      "name": "vendor_artifacts_present",
+      "ok": true,
+      "skipped": false,
+      "bytes": 594152,
+      "sha256": "3dcc8e54b2524527ac3c9d739c8af4dac07e4f84b0c7419ea593d2bd1c9bb7cc"
+    },
+    {
+      "name": "cargo_lock_present",
+      "ok": true,
+      "sha256": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab"
+    },
+    {
+      "name": "offline_install",
+      "ok": true,
+      "status": 0
+    },
+    {
+      "name": "offline_install_used_packaged_archive",
+      "ok": true,
+      "evidence": "install log must contain packaged archive marker"
+    },
+    {
+      "name": "offline_install_used_offline_flags",
+      "ok": true,
+      "evidence": "install log contains offline flags"
+    },
+    {
+      "name": "offline_install_no_inherited_target_cache",
+      "ok": true,
+      "pre_install_caches_cleaned": true,
+      "evidence": "script cleared source caches before install and Makevars cleaned build-local target/cargo/vendor at build start"
+    },
+    {
+      "name": "raw_echo",
+      "ok": true
+    },
+    {
+      "name": "raw_with_nul",
+      "ok": true
+    },
+    {
+      "name": "raw_nul_count",
+      "ok": true
+    },
+    {
+      "name": "raw_non_utf8",
+      "ok": true
+    },
+    {
+      "name": "raw_roundtrip_structured",
+      "ok": true
+    },
+    {
+      "name": "structured_ok",
+      "ok": true
+    },
+    {
+      "name": "structured_err_result",
+      "ok": true
+    },
+    {
+      "name": "error_conversion_is_error",
+      "ok": true,
+      "message": "boom-from-rust"
+    },
+    {
+      "name": "cleanup_success",
+      "ok": true,
+      "marker": "dropped:ok"
+    },
+    {
+      "name": "cleanup_error_drop",
+      "ok": true,
+      "marker": "dropped:error"
+    },
+    {
+      "name": "panic_converted_to_r_error",
+      "ok": true,
+      "message": "r28 probe intentional panic"
+    },
+    {
+      "name": "boundary_2pow53_minus_1_within",
+      "ok": true
+    },
+    {
+      "name": "boundary_2pow53_exceeds",
+      "ok": true
+    },
+    {
+      "name": "boundary_string_within",
+      "ok": true
+    },
+    {
+      "name": "boundary_string_exceeds_lossless",
+      "ok": true
+    },
+    {
+      "name": "boundary_string_i64_min",
+      "ok": true,
+      "result": {
+        "status": "ok",
+        "input": "-9223372036854775808",
+        "parsed_i64": -9.2233720368547758e+18,
+        "exact_string": "-9223372036854775808",
+        "exceeds_2pow53_minus_1": true,
+        "within_2pow53_minus_1": false,
+        "classification": "exceeds-2^53-1",
+        "policy": "lossless-string-or-i64; no silent f64 rounding"
+      }
+    },
+    {
+      "name": "negative_control_missing_archive_fails",
+      "ok": true,
+      "status": 1,
+      "saw_error": true
+    },
+    {
+      "name": "negative_control_corrupt_archive_fails",
+      "ok": true,
+      "status": 1
+    },
+    {
+      "name": "negative_control_receipt_summary_fail_closed",
+      "ok": true,
+      "zero": "FAIL",
+      "single": "FAIL",
+      "dup": "FAIL",
+      "missing": "FAIL",
+      "one_failure": "FAIL"
+    }
+  ],
+  "summary": {
+    "status": "PASS",
+    "total": 26,
+    "passed": 26,
+    "failed": 0,
+    "missing_required": [],
+    "has_duplicates": false,
+    "duplicate_name": "NA",
+    "required_count": 26,
+    "required_tests": ["vendor_lock_preserved", "vendor_artifacts_present", "cargo_lock_present", "offline_install", "offline_install_used_packaged_archive", "offline_install_used_offline_flags", "offline_install_no_inherited_target_cache", "raw_echo", "raw_with_nul", "raw_nul_count", "raw_non_utf8", "raw_roundtrip_structured", "structured_ok", "structured_err_result", "error_conversion_is_error", "cleanup_success", "cleanup_error_drop", "panic_converted_to_r_error", "boundary_2pow53_minus_1_within", "boundary_2pow53_exceeds", "boundary_string_within", "boundary_string_exceeds_lossless", "boundary_string_i64_min", "negative_control_missing_archive_fails", "negative_control_corrupt_archive_fails", "negative_control_receipt_summary_fail_closed"]
+  }
+}

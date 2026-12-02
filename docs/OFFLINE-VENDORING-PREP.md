@@ -1,0 +1,141 @@
+# R offline vendoring/build and candidate-artifact preparation (Tools-R #29)
+
+**Status:** preparation/planning evidence package. Not a production binding scaffold/cutover, not CRAN submission, not package release.
+**Agent:** Veronica (Iceman Contributor Free, opencode-go) | **Family:** Iceman
+**Date:** 2026-12-02
+**Owning issue:** [FAIR-bioHeaders/FAIR-bioHeaders-Tools-R#29](https://github.com/FAIR-bioHeaders/FAIR-bioHeaders-Tools-R/issues/29)
+**Related:** [R #28](https://github.com/FAIR-bioHeaders/FAIR-bioHeaders-Tools-R/issues/28) (accepted extendr direction, qualification), [R #31](https://github.com/FAIR-bioHeaders/FAIR-bioHeaders-Tools-R/issues/31) (CRAN planning), [Tools #210](https://github.com/FAIR-bioHeaders/FAIR-bioHeaders-Tools/issues/210) / [Tools #205](https://github.com/FAIR-bioHeaders/FAIR-bioHeaders-Tools/issues/205).
+
+## G1 / scope boundary
+
+> **Tools #259 note:** Tools #259 (Alpine runtime-container candidate) is merged but has post-merge repair findings; successor [Tools #262](https://github.com/FAIR-bioHeaders/FAIR-bioHeaders-Tools/pull/262) was inspected (OPEN at inspection time) and is not relied upon for R support claims. This prep does not claim Alpine/R musl support from cross-compilation or the macOS probe.
+
+G1 remains **gated/pending** for production R wrapper implementation/cutover (Tools #209/#208/#207 decisions; R #28/#29 comments). This package provides bounded preparation evidence: identities, vendoring strategy, disposable offline-build qualification, native R installation/loading/resource/error-boundary checks on a disposable fixture, matrix, and candidate-artifact/provenance/handoff requirements. It does **not** implement the production FH wrapper, does **not** change package defaults, does **not** retire current C/V8/jsonvalidate responsibilities, and does **not** claim CRAN acceptance or Alpine support.
+
+## 1. Exact Rust/R/source/dependency identities and reproducible vendoring strategy
+
+### 1.1 Current observed R package identities (source of truth: this repo)
+
+| Field | Current observed value | Source |
+|---|---|---|
+| Package | `FAIRbioHeadersTools` 0.1.0 | `DESCRIPTION` |
+| License | `MPL-2.0 | file LICENSE` | `DESCRIPTION`, `LICENSE` |
+| Current compilation | C99 vendored SHA-512/256 + zlib gzip reader; `NeedsCompilation: yes`; `SystemRequirements: C99 ...; zlib` | `DESCRIPTION`, `src/Makevars` |
+| Current schema validation | `jsonvalidate` (>= 1.5.0) / V8 / AJV; R-native primary acceptance in CI | `DESCRIPTION`, `.github/workflows/build.yml` |
+| Current CI matrix (observed) | `ubuntu-latest`, `macos-latest`, R `release`, R CMD check --as-cran, BH_MIN_TESTS=1000, no foreign toolkit in primary job | `build.yml` |
+
+### 1.2 Accepted future extendr/Rust identities (preparation target, not implemented)
+
+| Field | Preparation identity / rule | Status |
+|---|---|---|
+| Binding route | **extendr** over safe Rust API; thin adapter; no R C-ABI handshake; no FH parsing/selection/digest/rule logic in R | ACCEPTED direction (R #28 comment 7173762660, Tools #207 decision 7) |
+| Rust toolchain qualification baseline | Rust 1.85.0 explicitly compiled for R #28 qualification probe; extendr-api/macros/ffi 0.9.0 (crate-declared rust-version 1.71, MSRV alone insufficient) | OBSERVED in R #28 probe; production pin to be fixed by Tools #210/core-v* + R #29 |
+| Engine source pin | Immutable engine source copy from a `core-v*` tag with provenance file; exact vendored engine version is the pin (no ABI handshake) | PROPOSED baseline (Tools #210 §1-2, R #29 comment 7172863712) |
+| Vendored Rust crates | `src/rust/vendor.tar.xz` produced by `cargo vendor --locked`; includes extendr crates and transitive deps; offline build only | PROPOSED baseline |
+| Build mode | `cargo +<pinned> build --offline --locked -j 2 --release --lib` (or project-approved equivalent); `CARGO_NET_OFFLINE=true`; Cargo fetches constrained (Cargo-offline mode, not OS-level network isolation proof) | PROPOSED baseline |
+| configure/configure.win | Find cargo/rustc (including `~/.cargo/bin`), print versions, verify MSRV/pin, fail clearly; never download crates/install Rust | PROPOSED baseline |
+| SystemRequirements (future) | `Cargo (Rust's package manager), rustc (>= 1.85)` plus accurate C compiler/zlib as still needed | PROPOSED baseline; must match actual final package |
+| DESCRIPTION authorship | Vendored crate authorship and licenses recorded per CRAN Rust policy; preserve MPL-2.0 | file LICENSE and provenance split | PROPOSED/REQUIRED |
+| Provenance | Record core tag/commit, crate versions, Cargo.lock SHA-256, vendor.tar.xz SHA-256, rustc/cargo versions, target, build flags, generator command | REQUIRED for candidate artifact |
+
+### 1.3 Reproducible vendoring strategy (preparation recipe)
+
+The disposable qualification fixture at `tools/probes/r29-offline-vendor-qualification/` demonstrates the pattern. Production application is G1-gated and must use the real pinned core source.
+
+1. **Pin inputs:** select exact Rust toolchain, exact extendr crate versions, exact core `core-v*` tag/commit, and record in a provenance file. Generate/commit `Cargo.lock` (`cargo generate-lockfile`/`cargo update -p ... --precise ...` as needed).
+2. **Vendor (network allowed in this phase only):** `cargo +1.85.0 vendor --locked --manifest-path src/rust/Cargo.toml src/rust/vendor`. Capture vendor output/config. Store `src/rust/vendor-config.toml` with `source.crates-io` replaced by `vendored-sources` directory `vendor`.
+3. **Package vendor:** `tar -C src/rust -cJf src/rust/vendor.tar.xz vendor`. Record SHA-256 of `Cargo.lock`, `vendor.tar.xz`, and provenance metadata.
+4. **Offline build (Cargo offline mode):** extract vendor tarball into build src, copy `vendor-config.toml` to `.cargo/config.toml`, set `CARGO_HOME` to clean build-local dir, set `CARGO_NET_OFFLINE=true`, build with `cargo +1.85.0 build --offline --locked --release --lib --manifest-path src/rust/Cargo.toml --target-dir <target>`. This constrains Cargo dependency resolution/fetches; it does **not** prove OS-level network isolation of build scripts, R, or compiler subprocesses. Stronger OS-network-denied qualification is NOT_RUN in this prep slice unless separately executed and documented with controls.
+5. **R package build/install:** `R CMD INSTALL`/`R CMD build` use Makevars/configure that enforce offline/locked build; no crate download/install Rust. Candidate artifact receipts record all identities and hashes.
+6. **Audit:** verify vendor tarball contains expected crates; verify `cargo metadata --offline --locked` resolves; verify Cargo offline markers in logs (OS-level network denial NOT_RUN unless separately controlled); verify installed package loads and native checks pass; verify negative controls fail closed.
+
+## 2. Cargo-offline vendoring/build qualification (disposable fixture)
+
+**Fixture:** `tools/probes/r29-offline-vendor-qualification/` (disposable; reuses minimal extendr probe code, not FH wrapper).
+**Receipt:** `tools/probes/r29-offline-vendor-qualification/receipt.json` (machine-readable, R-native generated).
+**Run:** `Rscript tools/probes/r29-offline-vendor-qualification/run-qualification.R`
+
+This is **Cargo-offline qualification**: Cargo dependency resolution/fetches are constrained by `CARGO_NET_OFFLINE=true` and `cargo --offline --locked`. It is **not** OS-level network isolation. Build scripts, R, or compiler subprocesses are not proven network-denied by these flags; no OS-level network-denial control was executed. Stronger OS-network-denied qualification is **NOT_RUN**.
+
+Qualification phases:
+
+| Phase | Network | Enforcement | Evidence |
+|---|---|---|---|
+| Vendor | allowed | `cargo vendor --locked` produces/validates `vendor/`, `vendor.tar.xz`, `vendor-config.toml`; committed `Cargo.lock` preserved (never regenerated); SHA-256 recorded | receipt `phases.vendor` |
+| Cargo-offline install/build | Cargo offline mode | `CARGO_NET_OFFLINE=true` env + Makevars `cargo ... --offline --locked`; clean build-local CARGO_HOME/TARGET_DIR/VENDOR_DIR per build; packaged `vendor.tar.xz` extracted (not pre-extracted rust/vendor dir); source build caches cleared before install | receipt `phases.offline_install`, install log markers |
+| R-native checks | local | installed package loaded from isolated lib; required case identities enforced fail-closed; missing/duplicate/zero/incomplete cases cannot produce PASS | receipt `tests`/`summary` |
+| Negative controls | local | missing archive fails, corrupt archive fails, summary fail-closed controls (zero/single/duplicate/missing/one-failure => FAIL) | receipt `tests`/negative controls |
+
+Observed result (repaired harness, local aarch64-apple-darwin23, R version 4.6.2 (2026-10-29), rustc 1.85.0 (4d91de4e4 2025-02-17)): **26/26 PASS** (`receipt.json`, finished 2026-12-02T16:52:24Z). Required test identities are enforced fail-closed (missing/duplicate/zero/incomplete cannot PASS); negative controls confirm missing/corrupt archive fail and summary accounting is fail-closed. Packaged `vendor.tar.xz` was consumed (`offline_install_used_packaged_archive`), source caches were cleaned before install and Makevars cleaned build-local target/cargo/vendor. Cargo lock preserved (SHA-256 `cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab`). OS-level network isolation is **NOT_RUN** (Cargo-offline mode only). The fixture validates bounded Cargo-offline vendoring/build flow and R-native installed-package checks; it does **not** validate FH semantics, production core parity, G1 completion, CRAN readiness, or broad platform support.
+
+## 3. Native R checks of installation/loading and relevant artifact/resource/error boundaries
+
+The disposable qualification runs R-native checks through the installed probe package in an isolated library (outside source tree):
+
+- **Installation/loading:** `R CMD INSTALL --no-test-load --library=<isolated>` status 0; package loads via `library(..., lib.loc=...)`.
+- **Raw bytes / embedded NUL / non-UTF8:** raw roundtrip, embedded NUL preserved, non-UTF8 raw bytes preserved, structured byte-report.
+- **Structured results:** typed success/error-as-data results.
+- **Error conversion:** Rust `Result::Err` -> R error condition.
+- **Cleanup/resource boundary:** Rust `Drop` marker observed on success and error paths.
+- **Panic boundary:** intentional panic converted to R error; process continues. Not claimed as abort/OOM containment.
+- **2^53-1 boundary:** exceeds/within classification; lossless string path; no silent rounding.
+
+Production R #29 acceptance will require the same classes of checks against the real installed binding/artifact, plus R CMD check --as-cran, conformance/provenance/count/receipt guards, and platform-matrix evidence per G1/#208.
+
+## 4. Current-versus-proposed OS/CPU/libc/R/core matrix
+
+This matrix is factual where observed and explicitly proposed/NOT_RUN otherwise. No untested cell is a support claim.
+
+| Dimension | Current observed (native C package) | Proposed future (extendr + vendored Rust core) | Status / evidence required |
+|---|---|---|---|
+| R versions | R release in CI; `testthat >=3`, Roxygen 8.1.0 config | R release floor TBD by actual support policy; R 4.x compatibility to be measured | CURRENT observed; PROPOSED needs matrix evidence |
+| OS/CPU (CI observed) | `ubuntu-latest` (x86_64 Linux), `macos-latest` (aarch64/x86_64 as runner provides) | Same minimum target set initially; expand only with evidence | CURRENT observed in `build.yml`; PROPOSED NOT_RUN until executed |
+| Windows | `Makevars.win` exists; zlib linkage; no Windows CI job observed in build.yml | Tier 3 until R-native acceptance passes; Rtools45 does not bundle Rust | CURRENT: source has Makevars.win, no CI evidence; PROPOSED: NOT_RUN/Tier 3 |
+| Alpine/musl | Not claimed for R package; no R-native Alpine evidence | Tier 3/unsupported until native installed-package runtime evidence exists. No claim from cross-compilation or macOS probe. Tools #259 C static archive does not imply extendr/R support. | NOT_RUN / unsupported |
+| libc | glibc/macOS system libc in observed CI | glibc/musl split must be measured separately; staticlib vs cdylib implications differ for extendr packaging | NOT_RUN for musl |
+| Core/binding | C99 + zlib + V8/jsonvalidate | extendr adapter + vendored Rust core staticlib linked into package .so; no fh-ffi for R; exact vendored engine pin | PROPOSED, G1-gated |
+| Cargo-offline build | Not applicable (no Rust deps) | `cargo vendor --locked` + `--offline --locked` + CARGO_NET_OFFLINE=true; Cargo fetches constrained; stronger OS-network isolation NOT_RUN unless separately evidenced | Qualification fixture PASS on observed host (Cargo-offline mode only); production NOT_RUN |
+| R CMD check --as-cran | PASS in CI (no WARNING gate enforced) | Required on candidate artifacts/platforms; notes/warnings/errors evidenced | CURRENT observed; PROPOSED required per candidate |
+
+## 5. Source/binary candidate contents, notices/provenance, upgrade/rollback and CRAN #31 handoff
+
+### 5.1 Source candidate contents (future, preparation checklist)
+
+- R package source: `R/`, `man/`, `tests/`, `inst/`, `src/` (R/C entrypoints as needed), `tools/` as policy allows, `DESCRIPTION`, `NAMESPACE`, `LICENSE`, `README`.
+- Rust sources: `src/rust/` with pinned `Cargo.toml`, `Cargo.lock`, Rust source for extendr adapter and/or vendored core copy as approved by Tools #210 layout.
+- Vendoring: `src/rust/vendor.tar.xz` (or approved equivalent), `src/rust/vendor-config.toml`; no live crates.io fetch at install time.
+- Provenance: `inst/provenance/` or documented file with core tag/commit, Cargo.lock SHA-256, vendor tarball SHA-256, rustc/cargo versions, build flags, generation command/date/agent.
+- Notices: `LICENSE` (MPL-2.0 | file LICENSE provenance split preserved), third-party Rust crate licenses/authorship in `DESCRIPTION` Authors@R/inst/AUTHORS/NOTICE as required by CRAN Rust policy; preserve existing USDA/public-domain notices.
+
+### 5.2 Binary candidate contents
+
+- Installed shared object(s) with statically linked Rust/extendr/core objects as produced by approved build; no separate fh-ffi ABI handshake.
+- R metadata/help/db; installed test artifacts only as appropriate.
+- Provenance/NOTICE files installed where appropriate.
+
+### 5.3 Upgrade/rollback
+
+- **Upgrade:** candidate replaces prior package version only after R-native installed-package acceptance, R CMD check --as-cran, count/provenance/receipt guards, and platform evidence. Document core-v* pin, crate lock, and compatibility.
+- **Rollback:** retain prior accepted source/binary artifacts and provenance; rollback by reinstalling prior known-good artifact. Do not overwrite provenance. If a candidate fails CRAN/runtime checks, do not claim publication/support.
+- **Compatibility guard:** exact vendored engine version is pin; R package version, core version, and bundle/schema identities reported at runtime.
+
+### 5.4 CRAN #31 handoff requirements
+
+This prep package does not satisfy R #31. Handoff to R #31 requires:
+
+- Maintainer/contact/author responsibilities confirmed (no invented owner consent).
+- CRAN Rust policy compliance evidence: offline vendored sources, SystemRequirements, no install/runtime network downloads, dependency/license notices, supported check platforms.
+- `DESCRIPTION`/LICENSE/provenance split accurate; third-party notices complete.
+- R-native checks from clean installed candidate: R CMD check --as-cran logs, examples/vignettes/help, conformance/provenance/count/receipt guards through actual binding.
+- Source archive identity and checksums; cran-comments draft; reviewer response process.
+- Publication-status evidence separated into submitted/under review/accepted/indexed/binary-available; actual CRAN install/native compatibility verified before support claim.
+- Explicit human action for any CRAN correspondence/submission/publication.
+
+## Evidence produced by this prep run
+
+- Disposable probe fixture: `tools/probes/r29-offline-vendor-qualification/`
+- Machine-readable receipt: `tools/probes/r29-offline-vendor-qualification/receipt.json`
+- Install log: `tools/probes/r29-offline-vendor-qualification/out/install-offline.log`
+- Cargo tree: `tools/probes/r29-offline-vendor-qualification/out/cargo-tree.txt`
+
+All claims in this document are bounded by those receipts and the cited source files. Missing/NOT_RUN/unsupported cells are not passes.

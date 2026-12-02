@@ -1,0 +1,41 @@
+TARGET_DIR = ./rust/target
+LIBDIR = $(TARGET_DIR)/release
+STATLIB = $(LIBDIR)/libr28extendrprobe.a
+PKG_LIBS = -L$(LIBDIR) -lr28extendrprobe
+
+all: $(SHLIB) rust_clean
+
+.PHONY: $(STATLIB)
+
+$(SHLIB): $(STATLIB)
+
+CARGOTMP = $(CURDIR)/.cargo
+VENDOR_DIR = $(CURDIR)/vendor
+
+$(STATLIB):
+	echo "=== Clean build: removed target/cargo/vendor ==="
+	rm -Rf "$(CARGOTMP)" "$(VENDOR_DIR)" "$(TARGET_DIR)"
+	mkdir -p "$(CARGOTMP)"
+	if [ -f ./rust/vendor.tar.xz ]; then \
+		echo "=== Using offline vendor tarball (packaged archive) ==="; \
+		tar xf rust/vendor.tar.xz; \
+		cp rust/vendor-config.toml "$(CARGOTMP)/config.toml"; \
+	elif [ -d ./rust/vendor ]; then \
+		echo "=== FALLBACK: Using offline vendor directory (not packaged archive) ==="; \
+		cp -R ./rust/vendor "$(VENDOR_DIR)"; \
+		cp rust/vendor-config.toml "$(CARGOTMP)/config.toml"; \
+	else \
+		echo "ERROR: no rust/vendor.tar.xz or rust/vendor directory found for offline build" >&2; exit 1; \
+	fi
+	export CARGO_HOME="$(CARGOTMP)" && \
+	export CARGO_NET_OFFLINE=true && \
+	export PATH="$(PATH):$(HOME)/.cargo/bin" && \
+	RUSTUP_TOOLCHAIN=1.85.0 \
+	cargo +1.85.0 build --release --lib --offline --locked \
+		--manifest-path=./rust/Cargo.toml --target-dir="$(TARGET_DIR)"
+
+rust_clean: $(SHLIB)
+	rm -Rf "$(CARGOTMP)" "$(VENDOR_DIR)"
+
+clean:
+	rm -Rf $(SHLIB) $(STATLIB) $(OBJECTS) "$(TARGET_DIR)" "$(VENDOR_DIR)"

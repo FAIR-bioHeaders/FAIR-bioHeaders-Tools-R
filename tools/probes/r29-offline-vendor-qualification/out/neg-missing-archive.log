@@ -1,0 +1,25 @@
+* installing *source* package ‘r28extendrprobe’ ...
+** this is package ‘r28extendrprobe’ version ‘0.0.0.9000’
+** using staged installation
+** libs
+using C compiler: ‘Apple clang version 21.0.0 (clang-2100.3.34.2)’
+using SDK: ‘MacOSX27.0.sdk’
+echo "=== Clean build: removed target/cargo/vendor ==="
+=== Clean build: removed target/cargo/vendor ===
+rm -Rf "/Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/out/neg-missing-archive/probe-pkg/src/.cargo" "/Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/out/neg-missing-archive/probe-pkg/src/vendor" "./rust/target"
+mkdir -p "/Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/out/neg-missing-archive/probe-pkg/src/.cargo"
+if [ -f ./rust/vendor.tar.xz ]; then \
+		echo "=== Using offline vendor tarball (packaged archive) ==="; \
+		tar xf rust/vendor.tar.xz; \
+		cp rust/vendor-config.toml "/Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/out/neg-missing-archive/probe-pkg/src/.cargo/config.toml"; \
+	elif [ -d ./rust/vendor ]; then \
+		echo "=== FALLBACK: Using offline vendor directory (not packaged archive) ==="; \
+		cp -R ./rust/vendor "/Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/out/neg-missing-archive/probe-pkg/src/vendor"; \
+		cp rust/vendor-config.toml "/Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/out/neg-missing-archive/probe-pkg/src/.cargo/config.toml"; \
+	else \
+		echo "ERROR: no rust/vendor.tar.xz or rust/vendor directory found for offline build" >&2; exit 1; \
+	fi
+ERROR: no rust/vendor.tar.xz or rust/vendor directory found for offline build
+make: *** [rust/target/release/libr28extendrprobe.a] Error 1
+ERROR: compilation failed for package ‘r28extendrprobe’
+* removing ‘/Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/out/neg-missing-archive/lib/r28extendrprobe’

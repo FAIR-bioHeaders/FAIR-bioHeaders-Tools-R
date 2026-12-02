@@ -1,0 +1,13 @@
+out/r-lib/
+probe-pkg/src/rust/target/
+probe-pkg/src/rust/vendor/
+probe-pkg/src/.cargo/
+probe-pkg/src/vendor/
+probe-pkg/src/*.o
+probe-pkg/src/*.so
+probe-pkg/src/*.dll
+probe-pkg/src/*.dylib
+probe-pkg/src/symbols.rds
+out/cargo-home-tree/
+out/neg-missing-archive/
+out/neg-corrupt-archive/

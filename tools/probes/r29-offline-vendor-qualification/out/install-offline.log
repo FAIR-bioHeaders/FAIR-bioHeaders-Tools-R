@@ -1,0 +1,54 @@
+* installing *source* package ‘r28extendrprobe’ ...
+** this is package ‘r28extendrprobe’ version ‘0.0.0.9000’
+** using staged installation
+** libs
+using C compiler: ‘Apple clang version 21.0.0 (clang-2100.3.34.2)’
+using SDK: ‘MacOSX27.0.sdk’
+clang -arch arm64 -I"/Library/Frameworks/R.framework/Resources/include" -DNDEBUG   -I/opt/R/arm64/include    -fPIC  -falign-functions=64 -Wall -g -O2  -c entrypoint.c -o entrypoint.o
+echo "=== Clean build: removed target/cargo/vendor ==="
+=== Clean build: removed target/cargo/vendor ===
+rm -Rf "/Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/.cargo" "/Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/vendor" "./rust/target"
+mkdir -p "/Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/.cargo"
+if [ -f ./rust/vendor.tar.xz ]; then \
+		echo "=== Using offline vendor tarball (packaged archive) ==="; \
+		tar xf rust/vendor.tar.xz; \
+		cp rust/vendor-config.toml "/Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/.cargo/config.toml"; \
+	elif [ -d ./rust/vendor ]; then \
+		echo "=== FALLBACK: Using offline vendor directory (not packaged archive) ==="; \
+		cp -R ./rust/vendor "/Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/vendor"; \
+		cp rust/vendor-config.toml "/Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/.cargo/config.toml"; \
+	else \
+		echo "ERROR: no rust/vendor.tar.xz or rust/vendor directory found for offline build" >&2; exit 1; \
+	fi
+=== Using offline vendor tarball (packaged archive) ===
+export CARGO_HOME="/Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/.cargo" && \
+	export CARGO_NET_OFFLINE=true && \
+	export PATH="/Users/molik/.cargo/bin:/opt/homebrew/opt/node@24/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/System/Cryptexes/App/usr/bin:/usr/bin:/bin:/usr/sbin:/sbin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin:/pkg/env/global/bin:/Library/TeX/texbin:/opt/homebrew/bin:/Users/molik/.cargo/bin" && \
+	RUSTUP_TOOLCHAIN=1.85.0 \
+	cargo +1.85.0 build --release --lib --offline --locked \
+		--manifest-path=./rust/Cargo.toml --target-dir="./rust/target"
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling extendr-ffi v0.9.0
+   Compiling paste v1.0.15
+   Compiling lazy_static v1.5.1
+   Compiling extendr-api v0.9.0
+   Compiling once_cell v1.21.4
+   Compiling r28extendrprobe v0.0.0 (/Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/rust)
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+   Compiling readonly v0.2.14
+   Compiling extendr-macros v0.9.0
+    Finished `release` profile [optimized] target(s) in 16.49s
+clang -arch arm64 -dynamiclib -Wl,-headerpad_max_install_names -undefined dynamic_lookup -L/Library/Frameworks/R.framework/Resources/lib -L/opt/R/arm64/lib -o r28extendrprobe.so entrypoint.o -L./rust/target/release -lr28extendrprobe -F/Library/Frameworks/R.framework/.. -framework R
+rm -Rf "/Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/.cargo" "/Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/probe-pkg/src/vendor"
+installing to /Users/molik/Code/FHR/worktrees/tools-r-issue29-prep/tools/probes/r29-offline-vendor-qualification/out/r-lib/00LOCK-probe-pkg/00new/r28extendrprobe/libs
+** R
+** byte-compile and prepare package for lazy loading
+** help
+No man pages found in package  ‘r28extendrprobe’
+*** installing help indices
+** building package indices
+** checking absolute paths in shared objects and dynamic libraries
+* DONE (r28extendrprobe)
