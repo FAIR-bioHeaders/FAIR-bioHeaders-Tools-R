@@ -63,10 +63,17 @@ jobs:
         timeout-minutes: 30
 
       - name: Verify receipt PASS
+        shell: Rscript {0}
         run: |
-          set -eu
-          python3 -c "import json; d=json.load(open('tools/probes/r29-offline-vendor-qualification/receipt-network-denial.json')); print(d['summary']['status'], d['summary']['total'], d['summary']['passed'], d['summary']['failed']); assert d['summary']['status']=='PASS'"
-          python3 -c "import json; d=json.load(open('tools/probes/r29-offline-vendor-qualification/receipt-network-denial.json')); print('os_network_isolation_proved=', d['phases']['network_denial']['network_denial_available']); assert d['phases']['network_denial']['network_denial_available'] is True"
+          d <- jsonlite::fromJSON("tools/probes/r29-offline-vendor-qualification/receipt-network-denial.json")
+          stopifnot(identical(d$summary$status, "PASS"),
+                    d$summary$total > 0,
+                    d$summary$failed == 0,
+                    d$summary$passed == d$summary$total,
+                    all(d$tests$ok),
+                    !anyDuplicated(d$tests$name),
+                    all(d$summary$required_tests %in% d$tests$name),
+                    isTRUE(d$phases$network_denial$network_denial_available))
 
       - name: Upload qualification artifacts
         if: always()

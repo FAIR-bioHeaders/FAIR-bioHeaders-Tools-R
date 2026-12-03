@@ -18,7 +18,7 @@ $(STATLIB):
 	mkdir -p "$(CARGOTMP)"
 	if [ -f ./rust/vendor.tar.xz ]; then \
 		echo "=== Using offline vendor tarball (packaged archive) ==="; \
-		tar xf rust/vendor.tar.xz; \
+		tar xf rust/vendor.tar.xz || { echo "ERROR: cannot extract rust/vendor.tar.xz" >&2; exit 1; }; \
 		cp rust/vendor-config.toml "$(CARGOTMP)/config.toml"; \
 	elif [ -d ./rust/vendor ]; then \
 		echo "=== FALLBACK: Using offline vendor directory (not packaged archive) ==="; \

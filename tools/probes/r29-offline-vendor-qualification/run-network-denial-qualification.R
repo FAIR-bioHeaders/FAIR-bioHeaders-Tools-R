@@ -458,7 +458,7 @@ dir.create(file.path(neg2_dir,"lib"), recursive=TRUE, showWarnings=FALSE)
 neg2_res <- run_install_cmd(c("CMD","INSTALL","--no-test-load", paste0("--library=", file.path(neg2_dir,"lib")), neg2_pkg), neg2_log, neg2_log, nd_env)
 neg2_status <- neg2_res$status
 neg2_txt <- if (file.exists(neg2_log)) paste(readLines(neg2_log, warn=FALSE), collapse="\n") else ""
-saw_corrupt <- neg2_status != 0 && (grepl("vendor.tar.xz", neg2_txt, fixed=TRUE) || grepl("tar", neg2_txt, ignore.case=TRUE) || grepl("gzip", neg2_txt, ignore.case=TRUE) || grepl("Unexpected EOF", neg2_txt, fixed=TRUE) || grepl("error", neg2_txt, ignore.case=TRUE))
+saw_corrupt <- grepl("ERROR: cannot extract rust/vendor.tar.xz", neg2_txt, fixed=TRUE)
 add_test("negative_control_corrupt_archive_fails", neg2_status != 0 && saw_corrupt, list(status=neg2_status, saw_error=saw_corrupt, network_denied=nd_available))
 
 # 5c. summary fail-closed
