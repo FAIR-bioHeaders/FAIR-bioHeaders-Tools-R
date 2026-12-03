@@ -143,7 +143,7 @@ run_in_netns <- function(cmd, args, stdout=NULL, stderr=NULL, env=character()) {
     cmd_str <- paste(shQuote(c(cmd, args)), collapse=" ")
     inner <- paste0(
       "ip link set lo up 2>/dev/null || true; ",
-      "exec setpriv --reuid=", uid, " --regid=", gid, " -- env ",
+      "exec setpriv --reuid=", uid, " --regid=", gid, " --keep-groups -- env ",
       env_str, " ", cmd_str
     )
     ns_args <- c("-n", "unshare", "--net", "--", "sh", "-c", inner)
