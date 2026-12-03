@@ -66,7 +66,37 @@ Qualification phases:
 | R-native checks | local | installed package loaded from isolated lib; required case identities enforced fail-closed; missing/duplicate/zero/incomplete cases cannot produce PASS | receipt `tests`/`summary` |
 | Negative controls | local | missing archive fails, corrupt archive fails, summary fail-closed controls (zero/single/duplicate/missing/one-failure => FAIL) | receipt `tests`/negative controls |
 
-Observed result (repaired harness, local aarch64-apple-darwin23, R version 4.6.2 (2026-10-29), rustc 1.85.0 (4d91de4e4 2025-02-17)): **26/26 PASS** (`receipt.json`, finished 2026-12-02T16:52:24Z). Required test identities are enforced fail-closed (missing/duplicate/zero/incomplete cannot PASS); negative controls confirm missing/corrupt archive fail and summary accounting is fail-closed. Packaged `vendor.tar.xz` was consumed (`offline_install_used_packaged_archive`), source caches were cleaned before install and Makevars cleaned build-local target/cargo/vendor. Cargo lock preserved (SHA-256 `cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab`). OS-level network isolation is **NOT_RUN** (Cargo-offline mode only). The fixture validates bounded Cargo-offline vendoring/build flow and R-native installed-package checks; it does **not** validate FH semantics, production core parity, G1 completion, CRAN readiness, or broad platform support.
+Observed result (repaired harness, local aarch64-apple-darwin23, R version 4.6.2 (2026-10-29), rustc 1.85.0 (4d91de4e4 2025-02-17)): **26/26 PASS** (`receipt.json`, finished 2026-12-02T16:52:24Z). Required test identities are enforced fail-closed (missing/duplicate/zero/incomplete cannot PASS); negative controls confirm missing/corrupt archive fail and summary accounting is fail-closed. Packaged `vendor.tar.xz` was consumed (`offline_install_used_packaged_archive`), source caches were cleaned before install and Makevars cleaned build-local target/cargo/vendor. Cargo lock preserved (SHA-256 `cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab`). OS-level network isolation is **NOT_RUN** for this Cargo-offline-only run (see §2b for the network-denied source-package installation extension). The fixture validates bounded Cargo-offline vendoring/build flow and R-native installed-package checks; it does **not** validate FH semantics, production core parity, G1 completion, CRAN readiness, or broad platform support.
+
+## 2b. Network-denied source-package installation qualification (disposable fixture, extension)
+
+**Script:** `tools/probes/r29-offline-vendor-qualification/run-network-denial-qualification.R`
+**Receipt:** `tools/probes/r29-offline-vendor-qualification/receipt-network-denial.json` (new; historical `receipt.json` preserved)
+**CI:** `.github/workflows/r29-network-denial-qualification.yml` (native ubuntu-latest Linux; no emulation claim)
+
+The committed `receipt-network-denial.json` is historical evidence from the
+pre-review harness. Its attempted-network control was affected by double shell
+quoting and does not establish that a socket attempt executed. Preserve it as a
+historical record; current qualification evidence must come from the corrected
+workflow. The corrected script requires attempt/denial markers and a network
+namespace identity different from the parent, in addition to the exit status.
+The first corrected Linux run at `3b167ac` passed all 30 checks:
+[run 47125047845](https://github.com/FAIR-bioHeaders/FAIR-bioHeaders-Tools-R/actions/runs/47125047845),
+artifact `r29-network-denial-qualification`. Command transport regression tests
+cover both namespace modes; they use wrappers and do not claim OS isolation.
+
+
+This extension qualifies a clean source-package installation under **actual OS-level network denial**:
+
+1. **Online preparation:** vendor deps (if needed) with committed `Cargo.lock` preserved; build exact source-package candidate (`R CMD build`) containing committed lock and packaged `vendor.tar.xz`; record SHA-256 identities.
+2. **Network-denial control:** inside `unshare --user --net --map-root-user` (Linux user+network namespace, loopback only), attempt external TCP connection; control must fail. Cargo offline flags alone are insufficient evidence.
+3. **Fresh extraction/install:** extract source tarball to clean dir; clean Cargo home/target state; install via `R CMD INSTALL --no-test-load` inside the same network-denied namespace with `CARGO_NET_OFFLINE=true` + `--offline --locked`.
+4. **R-native checks:** execute installed-package checks (same raw/NUL/non-UTF8, structured/error/cleanup/panic/boundary surface) against the network-denied install with required-name/count/outcome enforcement.
+5. **Negative controls:** missing archive fails; corrupt archive fails; summary fail-closed (zero/single/duplicate/missing/one-failure => FAIL).
+
+**Evidence boundaries:** native Linux CI execution is distinguished from emulation. Windows/Alpine/musl/other untested combinations are NOT_RUN/unsupported. This is packaging-mechanism evidence, not production-wrapper, CRAN, or broad platform acceptance. G1 remains gated.
+
+**Archive reproducibility:** vendor tarball bytes are **NOT_CLAIMED** reproducible in this run. `cargo vendor`/tar output may be environment-sensitive; no independent regeneration equality is demonstrated. Any future deterministic-archive claim requires independent regeneration equality evidence.
 
 ## 3. Native R checks of installation/loading and relevant artifact/resource/error boundaries
 
@@ -134,8 +164,9 @@ This prep package does not satisfy R #31. Handoff to R #31 requires:
 ## Evidence produced by this prep run
 
 - Disposable probe fixture: `tools/probes/r29-offline-vendor-qualification/`
-- Machine-readable receipt: `tools/probes/r29-offline-vendor-qualification/receipt.json`
-- Install log: `tools/probes/r29-offline-vendor-qualification/out/install-offline.log`
-- Cargo tree: `tools/probes/r29-offline-vendor-qualification/out/cargo-tree.txt`
+- Historical Cargo-offline receipt (preserved): `tools/probes/r29-offline-vendor-qualification/receipt.json`
+- Network-denied source-install receipt (new): `tools/probes/r29-offline-vendor-qualification/receipt-network-denial.json`
+- CI workflow (native Linux): `.github/workflows/r29-network-denial-qualification.yml`
+- Install/log artifacts: `tools/probes/r29-offline-vendor-qualification/out/`, `tools/probes/r29-offline-vendor-qualification/out-network-denial/`
 
 All claims in this document are bounded by those receipts and the cited source files. Missing/NOT_RUN/unsupported cells are not passes.

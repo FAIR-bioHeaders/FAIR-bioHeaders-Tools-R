@@ -1,0 +1,89 @@
+name: R29 network-denial qualification (disposable fixture)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  network-denial-qualification:
+    name: Network-denied source install (ubuntu-latest, native Linux)
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: "1.85.0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Record native execution environment
+        run: |
+          set -eu
+          echo "=== native execution evidence ==="
+          uname -a
+          echo "arch=$(uname -m)"
+          echo "kernel=$(uname -r)"
+          grep -m1 '^model name' /proc/cpuinfo || true
+          echo "=== not emulation claim: GitHub-hosted ubuntu-latest native runner ==="
+
+      - uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - name: Install R dependencies for qualification script
+        run: install.packages(c("jsonlite"))
+        shell: Rscript {0}
+
+      - name: Install Rust toolchain 1.85.0
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: "1.85.0"
+
+      - name: Verify network-denial capability (Linux netns)
+        run: |
+          set -eu
+          if unshare --user --net --map-root-user -- true; then
+            echo "mode=userns"
+          elif sudo -n unshare --net -- true; then
+            echo "mode=sudo-netns"
+          else
+            echo "no usable network-denial namespace" >&2
+            exit 1
+          fi
+
+      - name: Run network-denial qualification
+        run: |
+          set -eu
+          Rscript tools/probes/r29-offline-vendor-qualification/run-network-denial-qualification.R
+        timeout-minutes: 30
+
+      - name: Test namespace command transport
+        run: Rscript tools/probes/r29-offline-vendor-qualification/test-netns-command.R
+
+      - name: Verify receipt PASS
+        shell: Rscript {0}
+        run: |
+          d <- jsonlite::fromJSON("tools/probes/r29-offline-vendor-qualification/receipt-network-denial.json")
+          stopifnot(identical(d$summary$status, "PASS"),
+                    d$summary$total > 0,
+                    d$summary$failed == 0,
+                    d$summary$passed == d$summary$total,
+                    all(d$tests$ok),
+                    !anyDuplicated(d$tests$name),
+                    all(d$summary$required_tests %in% d$tests$name),
+                    isTRUE(d$phases$network_denial$network_denial_available))
+
+      - name: Upload qualification artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: r29-network-denial-qualification
+          path: |
+            tools/probes/r29-offline-vendor-qualification/receipt-network-denial.json
+            tools/probes/r29-offline-vendor-qualification/out-network-denial/
+          if-no-files-found: warn
