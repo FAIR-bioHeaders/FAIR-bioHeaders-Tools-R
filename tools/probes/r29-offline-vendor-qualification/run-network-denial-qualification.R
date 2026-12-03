@@ -357,6 +357,7 @@ if (!nd_available) {
   add_test("network_denial_install_used_offline_flags", grepl("--offline --locked", install_log_txt, fixed=TRUE) && grepl("CARGO_NET_OFFLINE=true", install_log_txt, fixed=TRUE), list(evidence="install log contains offline flags"))
   add_test("network_denial_install_no_inherited_target_cache", isTRUE(pre_install_caches_cleaned) && grepl("Clean build: removed target/cargo/vendor", install_log_txt, fixed=TRUE), list(pre_install_caches_cleaned=pre_install_caches_cleaned))
 }
+receipt$phases$network_denial <- phase_nd
 
 # --- Phase 4: R-native checks on installed package (network-denied install) ---
 phase_r <- list(name="r-native-installed-network-denied")
