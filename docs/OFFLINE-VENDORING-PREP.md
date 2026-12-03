@@ -74,6 +74,18 @@ Observed result (repaired harness, local aarch64-apple-darwin23, R version 4.6.2
 **Receipt:** `tools/probes/r29-offline-vendor-qualification/receipt-network-denial.json` (new; historical `receipt.json` preserved)
 **CI:** `.github/workflows/r29-network-denial-qualification.yml` (native ubuntu-latest Linux; no emulation claim)
 
+The committed `receipt-network-denial.json` is historical evidence from the
+pre-review harness. Its attempted-network control was affected by double shell
+quoting and does not establish that a socket attempt executed. Preserve it as a
+historical record; current qualification evidence must come from the corrected
+workflow. The corrected script requires attempt/denial markers and a network
+namespace identity different from the parent, in addition to the exit status.
+The first corrected Linux run at `3b167ac` passed all 30 checks:
+[run 47125047845](https://github.com/FAIR-bioHeaders/FAIR-bioHeaders-Tools-R/actions/runs/47125047845),
+artifact `r29-network-denial-qualification`. Command transport regression tests
+cover both namespace modes; they use wrappers and do not claim OS isolation.
+
+
 This extension qualifies a clean source-package installation under **actual OS-level network denial**:
 
 1. **Online preparation:** vendor deps (if needed) with committed `Cargo.lock` preserved; build exact source-package candidate (`R CMD build`) containing committed lock and packaged `vendor.tar.xz`; record SHA-256 identities.

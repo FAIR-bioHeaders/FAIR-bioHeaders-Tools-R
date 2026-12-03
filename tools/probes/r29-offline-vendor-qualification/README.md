@@ -14,6 +14,18 @@
 - `run-qualification.R` — Cargo-offline qualification (historical receipt preserved: `receipt.json`).
 - `run-network-denial-qualification.R` — extends fixture: builds source-package candidate with committed lock+vendor archive, installs from fresh extraction in OS-level network-denied Linux namespace (unshare user+net), proves denial with attempted-network control, runs R-native checks and missing/corrupt archive controls. Writes `receipt-network-denial.json` and `out-network-denial/`.
 
+
+The committed `receipt-network-denial.json` is historical evidence from the
+pre-review harness. Its attempted-network control was affected by double shell
+quoting and does not establish that a socket attempt executed. Preserve it as a
+historical record; current qualification evidence must come from the corrected
+workflow. The corrected script requires attempt/denial markers and a network
+namespace identity different from the parent, in addition to the exit status.
+The first corrected Linux run at `3b167ac` passed all 30 checks:
+[run 47125047845](https://github.com/FAIR-bioHeaders/FAIR-bioHeaders-Tools-R/actions/runs/47125047845),
+artifact `r29-network-denial-qualification`. Command transport regression tests
+cover both namespace modes; they use wrappers and do not claim OS isolation.
+
 ## Run
 
 ```sh
