@@ -151,11 +151,16 @@ run_in_netns <- function(cmd, args, stdout=NULL, stderr=NULL, env=character()) {
   } else {
     return(list(status=127L, out="network denial not available"))
   }
+  shell_env <- vapply(env, function(entry) {
+    equal <- regexpr("=", entry, fixed=TRUE)[1]
+    stopifnot(equal > 1L)
+    paste0(substr(entry, 1L, equal), shQuote(substring(entry, equal + 1L)))
+  }, character(1), USE.NAMES=FALSE)
   if (!is.null(stdout) || !is.null(stderr)) {
-    st <- system2(runner, ns_args, stdout=stdout %||% "", stderr=stderr %||% "", env=env)
+    st <- system2(runner, shQuote(ns_args), stdout=stdout %||% "", stderr=stderr %||% "", env=shell_env)
     return(list(status=st))
   }
-  out <- system2(runner, ns_args, stdout=TRUE, stderr=TRUE, env=env)
+  out <- system2(runner, shQuote(ns_args), stdout=TRUE, stderr=TRUE, env=shell_env)
   list(status=attr(out,"status") %||% 0L, out=out)
 }
 
@@ -304,10 +309,24 @@ if (!nd_available) {
   # 3a. Attempted-network control inside same netns mechanism
   # Use Rscript socketConnection to external IP; in denied netns it must fail.
   ctrl_cmd <- "Rscript"
-  ctrl_args <- c("-e", shQuote("quit(status=tryCatch({con<-socketConnection('93.184.216.34',80,timeout=2);close(con);1L},error=function(e)0L))"))
-  ctrl <- run_in_netns(ctrl_cmd, ctrl_args, stdout=FALSE, stderr=FALSE)
-  ctrl_ok <- identical(ctrl$status, 0L)
-  phase_nd$network_control <- list(command=paste(ctrl_cmd, paste(ctrl_args, collapse=" ")), status=ctrl$status, expected="status 0 (connection failed inside netns)")
+  ctrl_script <- file.path(out_dir, "network-control.R")
+  writeLines(c(
+    'cat("NETWORK_ATTEMPT\\n")',
+    'cat("NETWORK_NAMESPACE=", Sys.readlink("/proc/self/ns/net"), "\\n", sep="")',
+    'quit(status=tryCatch({con<-socketConnection("93.184.216.34",80,timeout=2);close(con);1L},error=function(e){cat("NETWORK_DENIED\\n");0L}))'
+  ), ctrl_script)
+  ctrl_args <- ctrl_script
+  ctrl <- run_in_netns(ctrl_cmd, ctrl_args)
+  ctrl_text <- paste(ctrl$out, collapse="\n")
+  ns_line <- grep("^NETWORK_NAMESPACE=", ctrl$out, value=TRUE)
+  parent_ns <- Sys.readlink("/proc/self/ns/net")
+  separate_ns <- length(ns_line) == 1L && !is.na(parent_ns) && nzchar(parent_ns) &&
+    !identical(sub("^NETWORK_NAMESPACE=", "", ns_line), parent_ns)
+  ctrl_ok <- identical(ctrl$status, 0L) && separate_ns &&
+    any(ctrl$out == "NETWORK_ATTEMPT") && any(ctrl$out == "NETWORK_DENIED")
+  phase_nd$network_control <- list(command=paste(ctrl_cmd, ctrl_script), status=ctrl$status,
+    output=ctrl_text, separate_network_namespace=separate_ns,
+    expected="executed socket attempt and denial in a distinct network namespace")
   add_test("network_denial_attempted_network_fails", ctrl_ok, phase_nd$network_control)
 
   # 3b. Fresh extraction
