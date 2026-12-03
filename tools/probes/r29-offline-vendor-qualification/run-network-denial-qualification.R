@@ -304,7 +304,7 @@ if (!nd_available) {
   # 3a. Attempted-network control inside same netns mechanism
   # Use Rscript socketConnection to external IP; in denied netns it must fail.
   ctrl_cmd <- "Rscript"
-  ctrl_args <- c("-e", "quit(status=tryCatch({con<-socketConnection('93.184.216.34',80,timeout=2);close(con);1L},error=function(e)0L))")
+  ctrl_args <- c("-e", shQuote("quit(status=tryCatch({con<-socketConnection('93.184.216.34',80,timeout=2);close(con);1L},error=function(e)0L))"))
   ctrl <- run_in_netns(ctrl_cmd, ctrl_args, stdout=FALSE, stderr=FALSE)
   ctrl_ok <- identical(ctrl$status, 0L)
   phase_nd$network_control <- list(command=paste(ctrl_cmd, paste(ctrl_args, collapse=" ")), status=ctrl$status, expected="status 0 (connection failed inside netns)")
