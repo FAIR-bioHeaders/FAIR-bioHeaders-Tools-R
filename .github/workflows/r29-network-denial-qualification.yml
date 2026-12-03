@@ -44,11 +44,17 @@ jobs:
         with:
           toolchain: "1.85.0"
 
-      - name: Verify network-denial capability (unshare user+net ns)
+      - name: Verify network-denial capability (Linux netns)
         run: |
           set -eu
-          unshare --user --net --map-root-user -- true
-          echo "unshare user+net namespace available"
+          if unshare --user --net --map-root-user -- true; then
+            echo "mode=userns"
+          elif sudo -n unshare --net -- true; then
+            echo "mode=sudo-netns"
+          else
+            echo "no usable network-denial namespace" >&2
+            exit 1
+          fi
 
       - name: Run network-denial qualification
         run: |

@@ -118,22 +118,44 @@ evaluate_summary <- function(tests, required) {
 }
 
 # --- Network denial helper ---
-can_unshare_net <- function() {
-  if (Sys.info()[["sysname"]] != "Linux") return(FALSE)
-  # test user+net namespace
+netns_mode <- "none"
+detect_netns_mode <- function() {
+  if (Sys.info()[["sysname"]] != "Linux") return("none")
   st <- suppressWarnings(system2("unshare", c("--user","--net","--map-root-user","--","true"), stdout=FALSE, stderr=FALSE))
-  isTRUE(st == 0)
+  if (isTRUE(st == 0)) return("userns")
+  # fallback: sudo unshare --net (needs CAP_SYS_ADMIN; brings lo up; runs cmd as original user)
+  st2 <- suppressWarnings(system2("sudo", c("-n","unshare","--net","--","true"), stdout=FALSE, stderr=FALSE))
+  if (isTRUE(st2 == 0)) return("sudo-netns")
+  "none"
 }
+can_unshare_net <- function() detect_netns_mode() != "none"
 
 run_in_netns <- function(cmd, args, stdout=NULL, stderr=NULL, env=character()) {
-  # Run command inside a user+network namespace (no external network, loopback only).
-  # We use unshare --user --net --map-root-user; mount /proc not required for R CMD INSTALL.
-  ns_args <- c("--user","--net","--map-root-user","--", cmd, args)
+  mode <- if (netns_mode == "none") detect_netns_mode() else netns_mode
+  if (mode == "userns") {
+    ns_args <- c("--user","--net","--map-root-user","--", cmd, args)
+    runner <- "unshare"
+  } else if (mode == "sudo-netns") {
+    # bring up loopback as root, then drop to original user
+    uid <- trimws(system2("id", "-u", stdout=TRUE)[1])
+    gid <- trimws(system2("id", "-g", stdout=TRUE)[1])
+    env_str <- paste(shQuote(env), collapse=" ")
+    cmd_str <- paste(shQuote(c(cmd, args)), collapse=" ")
+    inner <- paste0(
+      "ip link set lo up 2>/dev/null || true; ",
+      "exec setpriv --reuid=", uid, " --regid=", gid, " --init-groups -- env ",
+      env_str, " ", cmd_str
+    )
+    ns_args <- c("-n", "unshare", "--net", "--", "sh", "-c", inner)
+    runner <- "sudo"
+  } else {
+    return(list(status=127L, out="network denial not available"))
+  }
   if (!is.null(stdout) || !is.null(stderr)) {
-    st <- system2("unshare", ns_args, stdout=stdout %||% "", stderr=stderr %||% "", env=env)
+    st <- system2(runner, ns_args, stdout=stdout %||% "", stderr=stderr %||% "", env=env)
     return(list(status=st))
   }
-  out <- system2("unshare", ns_args, stdout=TRUE, stderr=TRUE, env=env)
+  out <- system2(runner, ns_args, stdout=TRUE, stderr=TRUE, env=env)
   list(status=attr(out,"status") %||% 0L, out=out)
 }
 
@@ -242,9 +264,14 @@ receipt$phases$source_package <- phase_srcpkg
 
 # --- Phase 3: Network-denied install from fresh extraction ---
 phase_nd <- list(name="network-denied-install")
-nd_available <- can_unshare_net()
+netns_mode <<- detect_netns_mode()
+nd_available <- netns_mode != "none"
 phase_nd$network_denial_available <- nd_available
-phase_nd$network_denial_mechanism <- if (nd_available) "unshare --user --net --map-root-user (Linux user+network namespace; loopback only, no external network)" else "NOT_RUN: unshare user+net namespace unavailable on this platform"
+phase_nd$network_denial_mode <- netns_mode
+phase_nd$network_denial_mechanism <- if (nd_available) {
+  if (netns_mode=="userns") "unshare --user --net --map-root-user (Linux user+net namespace; loopback only, no external network)"
+  else "sudo unshare --net (Linux network namespace as root; loopback up; commands executed as original user; no external network)"
+} else "NOT_RUN: no usable Linux network-denial namespace (unshare -Urn and sudo unshare -n unavailable/denied)"
 receipt$phases$network_denial <- phase_nd
 
 nd_log <- file.path(out_dir, "install-network-denied.log")
