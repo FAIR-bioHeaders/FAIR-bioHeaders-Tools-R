@@ -1,0 +1,242 @@
+{
+  "probe": "r29-network-denial-source-install-qualification",
+  "extends": "r29-offline-vendor-qualification",
+  "issue": "FAIR-bioHeaders/FAIR-bioHeaders-Tools-R#29",
+  "timestamp_utc": "2026-12-03T01:36:52Z",
+  "g1_note": "G1 remains gated; this is bounded preparation/qualification evidence only. No production wrapper/cutover, no CRAN readiness, no broad platform support claim.",
+  "scope_note": "Disposable extendr packaging-mechanism fixture. Successful run is packaging-mechanism evidence, not production-wrapper, CRAN, or broad platform acceptance.",
+  "environment": {
+    "r_version": "R version 4.6.2 (2026-10-29)",
+    "platform": "x86_64-pc-linux-gnu",
+    "os": "Linux",
+    "arch": "x86_64",
+    "rust_toolchain": "1.85.0",
+    "cargo_version": "cargo 1.85.0 (d73d2caf9 2024-12-31)",
+    "rustc_version": "rustc 1.85.0 (4d91de4e4 2025-02-17)"
+  },
+  "phases": {
+    "vendor": {
+      "name": "vendor-online-prep",
+      "network_allowed": true,
+      "committed_lock_sha256": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
+      "vendor_status": 0,
+      "tar_status": 0,
+      "post_lock_sha256": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
+      "vendor_tar_bytes": 562388,
+      "vendor_tar_sha256": "d5687be1d8bc802c1f204d133262679c2a4082c3d8ab40c360f4336e7ab8eadc",
+      "cargo_lock_sha256": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
+      "cargo_tree_status": 0,
+      "cargo_tree_offline": true
+    },
+    "source_package": {
+      "name": "source-package-candidate",
+      "network_allowed": true,
+      "staged_lock_sha256": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
+      "staged_vendor_tar_sha256": "d5687be1d8bc802c1f204d133262679c2a4082c3d8ab40c360f4336e7ab8eadc",
+      "build_status": 0,
+      "build_log": "<probe>/out-network-denial/r-cmd-build.log",
+      "source_tarball": "<probe>/out-network-denial/srcpkg-build/r28extendrprobe_0.0.0.9000.tar.gz",
+      "source_tarball_sha256": "641ef807ae0bd85f4e89250703d5d2992c241ceeda5a75ed801b17bf195c4127",
+      "tar_has_lock": true,
+      "tar_has_vendor_tarball": true
+    },
+    "network_denial": {
+      "name": "network-denied-install",
+      "network_denial_available": true,
+      "network_denial_mode": "sudo-netns",
+      "network_denial_mechanism": "sudo unshare --net (Linux network namespace as root; loopback up; commands executed as original user; no external network)"
+    },
+    "r_native": {
+      "name": "r-native-installed-network-denied",
+      "loaded": true
+    },
+    "negative_controls": {
+      "name": "negative-controls"
+    }
+  },
+  "tests": [
+    {
+      "name": "vendor_lock_preserved",
+      "ok": true,
+      "committed": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
+      "post": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab"
+    },
+    {
+      "name": "vendor_artifacts_present",
+      "ok": true,
+      "skipped": false,
+      "bytes": 562388,
+      "sha256": "d5687be1d8bc802c1f204d133262679c2a4082c3d8ab40c360f4336e7ab8eadc"
+    },
+    {
+      "name": "cargo_lock_present",
+      "ok": true,
+      "sha256": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab"
+    },
+    {
+      "name": "source_package_built",
+      "ok": true,
+      "status": 0,
+      "tarball": "<probe>/out-network-denial/srcpkg-build/r28extendrprobe_0.0.0.9000.tar.gz",
+      "sha256": "641ef807ae0bd85f4e89250703d5d2992c241ceeda5a75ed801b17bf195c4127"
+    },
+    {
+      "name": "source_package_contains_lock",
+      "ok": true,
+      "listing_count": 623
+    },
+    {
+      "name": "source_package_contains_vendor_tarball",
+      "ok": true,
+      "listing_count": 623
+    },
+    {
+      "name": "network_denial_attempted_network_fails",
+      "ok": true,
+      "command": "Rscript -e quit(status=tryCatch({con<-socketConnection('93.184.216.34',80,timeout=2);close(con);1L},error=function(e)0L))",
+      "status": 0,
+      "expected": "status 0 (connection failed inside netns)"
+    },
+    {
+      "name": "network_denial_install",
+      "ok": true,
+      "status": 0,
+      "log": "<probe>/out-network-denial/install-network-denied.log"
+    },
+    {
+      "name": "network_denial_install_used_packaged_archive",
+      "ok": true,
+      "evidence": "install log must contain packaged archive marker"
+    },
+    {
+      "name": "network_denial_install_used_offline_flags",
+      "ok": true,
+      "evidence": "install log contains offline flags"
+    },
+    {
+      "name": "network_denial_install_no_inherited_target_cache",
+      "ok": true,
+      "pre_install_caches_cleaned": true
+    },
+    {
+      "name": "raw_echo",
+      "ok": true
+    },
+    {
+      "name": "raw_with_nul",
+      "ok": true
+    },
+    {
+      "name": "raw_nul_count",
+      "ok": true
+    },
+    {
+      "name": "raw_non_utf8",
+      "ok": true
+    },
+    {
+      "name": "raw_roundtrip_structured",
+      "ok": true
+    },
+    {
+      "name": "structured_ok",
+      "ok": true
+    },
+    {
+      "name": "structured_err_result",
+      "ok": true
+    },
+    {
+      "name": "error_conversion_is_error",
+      "ok": true,
+      "message": "boom-from-rust"
+    },
+    {
+      "name": "cleanup_success",
+      "ok": true,
+      "marker": "dropped:ok"
+    },
+    {
+      "name": "cleanup_error_drop",
+      "ok": true,
+      "marker": "dropped:error"
+    },
+    {
+      "name": "panic_converted_to_r_error",
+      "ok": true,
+      "message": "r28 probe intentional panic"
+    },
+    {
+      "name": "boundary_2pow53_minus_1_within",
+      "ok": true
+    },
+    {
+      "name": "boundary_2pow53_exceeds",
+      "ok": true
+    },
+    {
+      "name": "boundary_string_within",
+      "ok": true
+    },
+    {
+      "name": "boundary_string_exceeds_lossless",
+      "ok": true
+    },
+    {
+      "name": "boundary_string_i64_min",
+      "ok": true,
+      "result": {
+        "status": "ok",
+        "input": "-9223372036854775808",
+        "parsed_i64": -9.2233720368547758e+18,
+        "exact_string": "-9223372036854775808",
+        "exceeds_2pow53_minus_1": true,
+        "within_2pow53_minus_1": false,
+        "classification": "exceeds-2^53-1",
+        "policy": "lossless-string-or-i64; no silent f64 rounding"
+      }
+    },
+    {
+      "name": "negative_control_missing_archive_fails",
+      "ok": true,
+      "status": 1,
+      "saw_error": true,
+      "network_denied": true
+    },
+    {
+      "name": "negative_control_corrupt_archive_fails",
+      "ok": true,
+      "status": 1,
+      "saw_error": true,
+      "network_denied": true
+    },
+    {
+      "name": "negative_control_receipt_summary_fail_closed",
+      "ok": true,
+      "zero": "FAIL",
+      "single": "FAIL",
+      "dup": "FAIL",
+      "missing": "FAIL",
+      "one_failure": "FAIL"
+    }
+  ],
+  "summary": {
+    "status": "PASS",
+    "total": 30,
+    "passed": 30,
+    "failed": 0,
+    "missing_required": [],
+    "has_duplicates": false,
+    "duplicate_name": "NA",
+    "required_count": 30,
+    "required_tests": ["vendor_lock_preserved", "vendor_artifacts_present", "cargo_lock_present", "source_package_built", "source_package_contains_lock", "source_package_contains_vendor_tarball", "network_denial_attempted_network_fails", "network_denial_install", "network_denial_install_used_packaged_archive", "network_denial_install_used_offline_flags", "network_denial_install_no_inherited_target_cache", "raw_echo", "raw_with_nul", "raw_nul_count", "raw_non_utf8", "raw_roundtrip_structured", "structured_ok", "structured_err_result", "error_conversion_is_error", "cleanup_success", "cleanup_error_drop", "panic_converted_to_r_error", "boundary_2pow53_minus_1_within", "boundary_2pow53_exceeds", "boundary_string_within", "boundary_string_exceeds_lossless", "boundary_string_i64_min", "negative_control_missing_archive_fails", "negative_control_corrupt_archive_fails", "negative_control_receipt_summary_fail_closed"]
+  },
+  "archive_reproducibility": {
+    "vendor_tarball_sha256": "d5687be1d8bc802c1f204d133262679c2a4082c3d8ab40c360f4336e7ab8eadc",
+    "cargo_lock_sha256": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
+    "reproducible": "NOT_CLAIMED",
+    "note": "cargo-vendor output and tarball bytes may be environment-sensitive (timestamps/tooling). No independent regeneration equality demonstrated in this run; do not claim deterministic archives without independent regeneration equality evidence."
+  },
+  "portability_note": "Absolute paths sanitized where practical via <probe> prefix; receipt records platform/tool identities for reproducibility context.",
+  "finished_utc": "2026-12-03T01:37:06Z"
+}
