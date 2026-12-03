@@ -143,7 +143,7 @@ run_in_netns <- function(cmd, args, stdout=NULL, stderr=NULL, env=character()) {
     cmd_str <- paste(shQuote(c(cmd, args)), collapse=" ")
     inner <- paste0(
       "ip link set lo up 2>/dev/null || true; ",
-      "exec setpriv --reuid=", uid, " --regid=", gid, " --init-groups -- env ",
+      "exec setpriv --reuid=", uid, " --regid=", gid, " --clear-groups -- env ",
       env_str, " ", cmd_str
     )
     ns_args <- c("-n", "unshare", "--net", "--", "sh", "-c", inner)
@@ -438,7 +438,8 @@ dir.create(file.path(neg_dir,"lib"), recursive=TRUE, showWarnings=FALSE)
 neg_res <- run_install_cmd(c("CMD","INSTALL","--no-test-load", paste0("--library=", file.path(neg_dir,"lib")), neg_pkg), neg_log, neg_log, nd_env)
 neg_status <- neg_res$status
 neg_txt <- if (file.exists(neg_log)) paste(readLines(neg_log, warn=FALSE), collapse="\n") else ""
-add_test("negative_control_missing_archive_fails", neg_status != 0, list(status=neg_status, saw_error=grepl("no rust/vendor.tar.xz", neg_txt, fixed=TRUE), network_denied=nd_available))
+saw_missing <- grepl("no rust/vendor.tar.xz", neg_txt, fixed=TRUE)
+add_test("negative_control_missing_archive_fails", neg_status != 0 && saw_missing, list(status=neg_status, saw_error=saw_missing, network_denied=nd_available))
 
 # 5b. corrupt archive fails
 neg2_dir <- file.path(out_dir, "neg-corrupt-archive")
@@ -455,7 +456,9 @@ neg2_log <- file.path(out_dir, "neg-corrupt-archive.log")
 dir.create(file.path(neg2_dir,"lib"), recursive=TRUE, showWarnings=FALSE)
 neg2_res <- run_install_cmd(c("CMD","INSTALL","--no-test-load", paste0("--library=", file.path(neg2_dir,"lib")), neg2_pkg), neg2_log, neg2_log, nd_env)
 neg2_status <- neg2_res$status
-add_test("negative_control_corrupt_archive_fails", neg2_status != 0, list(status=neg2_status, network_denied=nd_available))
+neg2_txt <- if (file.exists(neg2_log)) paste(readLines(neg2_log, warn=FALSE), collapse="\n") else ""
+saw_corrupt <- neg2_status != 0 && (grepl("vendor.tar.xz", neg2_txt, fixed=TRUE) || grepl("tar", neg2_txt, ignore.case=TRUE) || grepl("gzip", neg2_txt, ignore.case=TRUE) || grepl("Unexpected EOF", neg2_txt, fixed=TRUE) || grepl("error", neg2_txt, ignore.case=TRUE))
+add_test("negative_control_corrupt_archive_fails", neg2_status != 0 && saw_corrupt, list(status=neg2_status, saw_error=saw_corrupt, network_denied=nd_available))
 
 # 5c. summary fail-closed
 s0 <- evaluate_summary(list(), REQUIRED_TESTS)
