@@ -58,19 +58,32 @@ gzip_version <- suppressWarnings(system2("gzip", "--version", stdout = TRUE, std
 pack_tools_ok <- !is.na(tar_bin) && length(xz_version) > 0 && !is.na(xz_version) &&
   length(gzip_version) > 0 && !is.na(gzip_version)
 
-run_pipeline <- function(pipeline, log) {
-  st <- system2("sh", shQuote(c("-c", paste0(pipeline, " 2> ", shQuote(log)))))
-  st
-}
-
+# Two-stage deterministic pack: tar and compression statuses are captured
+# SEPARATELY. A single sh pipeline would return only the compressor's status,
+# masking a tar failure when gzip/xz succeeds on partial input (Copilot review
+# finding on PR #42). Compression is attempted only after tar succeeds.
 det_pack <- function(parent_dir, member, out_path, compressor = c("xz", "gzip"), log) {
   compressor <- match.arg(compressor)
+  tmp_tar <- paste0(out_path, ".tmp.tar")
+  unlink(tmp_tar)
+  unlink(out_path)
   tar_cmd <- paste(shQuote(c(tar_bin, "--sort=name", "--mtime=@0", "--owner=0",
                              "--group=0", "--numeric-owner", "--format=gnu",
-                             "-C", parent_dir, "-cf", "-", member)), collapse = " ")
-  comp_cmd <- if (compressor == "xz") paste(shQuote("xz"), "-T1 -c") else paste(shQuote("gzip"), "-n -c")
-  pipeline <- paste0("{ ", tar_cmd, " | ", comp_cmd, " > ", shQuote(out_path), "; }")
-  run_pipeline(pipeline, log)
+                             "-C", parent_dir, "-cf", tmp_tar, member)), collapse = " ")
+  tar_st <- system2("sh", shQuote(c("-c", paste0(tar_cmd, " 2> ", shQuote(log)))))
+  if (!isTRUE(tar_st == 0)) {
+    unlink(tmp_tar)
+    return(list(status = tar_st, tar_status = tar_st, comp_status = NA_integer_))
+  }
+  comp_cmd <- if (compressor == "xz") {
+    paste(shQuote("xz"), "-T1 -c", shQuote(tmp_tar), ">", shQuote(out_path))
+  } else {
+    paste(shQuote("gzip"), "-n -c", shQuote(tmp_tar), ">", shQuote(out_path))
+  }
+  comp_st <- system2("sh", shQuote(c("-c", paste0(comp_cmd, " 2>> ", shQuote(log)))))
+  unlink(tmp_tar)
+  if (!isTRUE(comp_st == 0)) unlink(out_path)
+  list(status = comp_st, tar_status = tar_st, comp_status = comp_st)
 }
 
 normalize_mtimes <- function(dir) {
@@ -153,6 +166,7 @@ REQUIRED_TESTS <- c(
   "negative_control_corrupt_archive_fails",
   "negative_control_tampered_vendor_checksum_fails",
   "negative_control_tampered_source_tarball_detected",
+  "negative_control_pack_failure_propagates",
   "negative_control_receipt_summary_fail_closed"
 )
 
@@ -258,7 +272,8 @@ if (!pack_tools_ok) {
   reason <- "GNU tar / xz / gzip not all available; deterministic regeneration cannot be demonstrated (fail closed)"
   for (nm in c("vendor_build_1_ok","vendor_build_2_ok","vendor_lock_preserved",
                "vendor_content_manifests_identical","vendor_archives_byte_identical",
-               "source_build_1_ok","source_build_2_ok","source_archives_byte_identical")) {
+               "source_build_1_ok","source_build_2_ok","source_archives_byte_identical",
+               "negative_control_pack_failure_propagates")) {
     add_test(nm, FALSE, list(reason=reason))
   }
 } else {
@@ -297,8 +312,11 @@ if (!pack_tools_ok) {
     # deterministic vendor pack
     vendor_tar <- file.path(bdir, "vendor.tar.xz")
     pack_log <- file.path(bdir, "vendor-pack.log")
-    pst <- det_pack(rust_work, "vendor", vendor_tar, "xz", pack_log)
+    vp <- det_pack(rust_work, "vendor", vendor_tar, "xz", pack_log)
+    pst <- vp$status
     b$vendor_pack_status <- pst
+    b$vendor_pack_tar_status <- vp$tar_status
+    b$vendor_pack_comp_status <- vp$comp_status
     vendor_sha[i] <- sha256_file(vendor_tar)
     b$vendor_tar_sha256 <- vendor_sha[i]
     b$vendor_tar_bytes <- if (file.exists(vendor_tar)) file.info(vendor_tar)$size else NA_real_
@@ -346,10 +364,13 @@ if (!pack_tools_ok) {
     dir.create(cand_dir, recursive=TRUE, showWarnings=FALSE)
     candidate <- file.path(cand_dir, "r28extendrprobe_0.0.0.9000.tar.gz")
     clog <- file.path(bdir, "candidate-pack.log")
-    cst <- det_pack(norm_dir, "r28extendrprobe", candidate, "gzip", clog)
+    cp <- det_pack(norm_dir, "r28extendrprobe", candidate, "gzip", clog)
+    cst <- cp$status
     source_sha[i] <- sha256_file(candidate)
     candidate_paths[i] <- candidate
     b$candidate_pack_status <- cst
+    b$candidate_pack_tar_status <- cp$tar_status
+    b$candidate_pack_comp_status <- cp$comp_status
     b$packaged_line_replaced <- packaged_replaced
     b$source_tarball <- portable_path(candidate)
     b$source_tarball_sha256 <- source_sha[i]
@@ -392,8 +413,8 @@ receipt$archive_reproducibility <- list(
                  Sys.info()[["sysname"]], " ", Sys.info()[["machine"]],
                  "; byte-identity demonstrated only for this platform/toolchain combination. Other platforms NOT_RUN."),
   normalization_recipe = list(
-    vendor = "GNU tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --format=gnu -C <rust-src> -cf - vendor | xz -T1 -c",
-    source = "R CMD build; extract; replace '^Packaged:' DESCRIPTION line with the fixed recorded value; set all mtimes to 1970-01-01T00:00:00Z; GNU tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --format=gnu -C <normalized> -cf - r28extendrprobe | gzip -n -c",
+    vendor = "GNU tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --format=gnu -C <rust-src> -cf <tmp.tar> vendor; then xz -T1 -c <tmp.tar> > vendor.tar.xz (two stages; tar and compressor exit statuses checked separately; compression only after tar succeeds)",
+    source = "R CMD build; extract; replace '^Packaged:' DESCRIPTION line with the fixed recorded value; set all mtimes to 1970-01-01T00:00:00Z; GNU tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --format=gnu -C <normalized> -cf <tmp.tar> r28extendrprobe; then gzip -n -c <tmp.tar> > candidate.tar.gz (two stages; statuses checked separately)",
     packaged_replacement = PACKAGED_LINE,
     rationale = "R CMD build (R 4.6.2 observed) stamps Packaged with current time/user and gzip embeds header time; the qualified source archive is the deterministic normalization of that output, and the installed candidate is exactly those normalized bytes."
   )
@@ -611,7 +632,8 @@ if (pack_tools_ok && dir.exists(file.path(out_dir, "build-2", "rust-src", "vendo
     writeBin(raw, vf)
     tampered_sha <- sha256_file(vf)
     tampered_tar <- file.path(neg3_dir, "vendor-tampered.tar.xz")
-    tpst <- det_pack(tamper_rust, "vendor", tampered_tar, "xz", file.path(neg3_dir, "pack.log"))
+    tp <- det_pack(tamper_rust, "vendor", tampered_tar, "xz", file.path(neg3_dir, "pack.log"))
+    tpst <- tp$status
     neg3_pkg <- file.path(neg3_dir, "probe-pkg")
     clean_stage_copy(neg3_pkg)
     file.copy(tampered_tar, file.path(neg3_pkg, "src", "rust", "vendor.tar.xz"), overwrite=TRUE)
@@ -661,7 +683,25 @@ if (!is.na(src_tarball) && file.exists(src_tarball)) {
 }
 add_test("negative_control_tampered_source_tarball_detected", tamper2_ok, tamper2_detail)
 
-# 5e. acceptance accounting fail-closed
+# 5e. pack failure propagation: a failing tar stage must NOT be masked by a
+# successful compressor (regression control for the PR #42 review finding).
+pf_ok <- FALSE
+pf_detail <- list(reason="not attempted")
+if (pack_tools_ok) {
+  pf_dir <- file.path(out_dir, "neg-pack-failure")
+  unlink(pf_dir, recursive=TRUE); dir.create(pf_dir, recursive=TRUE, showWarnings=FALSE)
+  pf_out <- file.path(pf_dir, "should-not-exist.tar.xz")
+  pf <- det_pack(pf_dir, "no-such-member", pf_out, "xz", file.path(pf_dir, "pack.log"))
+  pf_ok <- !isTRUE(pf$status == 0) && !isTRUE(pf$tar_status == 0) && !file.exists(pf_out)
+  pf_detail <- list(status=pf$status, tar_status=pf$tar_status, comp_status=pf$comp_status,
+                    output_absent=!file.exists(pf_out),
+                    expected="nonexistent tar member fails; failure propagates; no output archive produced")
+} else {
+  pf_detail <- list(reason="pack tools unavailable")
+}
+add_test("negative_control_pack_failure_propagates", pf_ok, pf_detail)
+
+# 5f. acceptance accounting fail-closed
 s0 <- evaluate_summary(list(), REQUIRED_TESTS)
 s1 <- evaluate_summary(list(list(name=REQUIRED_TESTS[1], ok=TRUE)), REQUIRED_TESTS)
 sdup <- evaluate_summary(list(list(name="a",ok=TRUE), list(name="a",ok=TRUE)), c("a"))
