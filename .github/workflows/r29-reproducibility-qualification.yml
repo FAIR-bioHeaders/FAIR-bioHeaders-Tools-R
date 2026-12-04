@@ -71,12 +71,14 @@ jobs:
           base <- "tools/probes/r29-offline-vendor-qualification"
           d <- jsonlite::fromJSON(file.path(base, "receipt-reproducibility.json"))
           stopifnot(identical(d$summary$status, "PASS"),
-                    d$summary$total > 0,
+                    d$summary$required_count > 0,
+                    d$summary$total == d$summary$required_count,
+                    d$summary$required_count == length(d$summary$required_tests),
                     d$summary$failed == 0,
                     d$summary$passed == d$summary$total,
                     all(d$tests$ok),
                     !anyDuplicated(d$tests$name),
-                    all(d$summary$required_tests %in% d$tests$name),
+                    setequal(d$summary$required_tests, d$tests$name),
                     isTRUE(d$phases$network_denial$network_denial_available),
                     isTRUE(d$archive_reproducibility$vendor_byte_identical),
                     isTRUE(d$archive_reproducibility$source_byte_identical),
