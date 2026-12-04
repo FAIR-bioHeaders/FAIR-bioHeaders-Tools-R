@@ -12,3 +12,4 @@ out/cargo-home-tree/
 out/neg-missing-archive/
 out/neg-corrupt-archive/
 out-network-denial/
+out-reproducibility/

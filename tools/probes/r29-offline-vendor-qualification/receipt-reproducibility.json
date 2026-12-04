@@ -1,0 +1,390 @@
+{
+  "probe": "r29-reproducible-archive-qualification",
+  "extends": "r29-offline-vendor-qualification",
+  "issue": "FAIR-bioHeaders/FAIR-bioHeaders-Tools-R#29",
+  "timestamp_utc": "2026-12-04T14:42:57Z",
+  "g1_note": "G1 remains gated; this is bounded packaging-mechanism qualification evidence only. No production wrapper/cutover, no dependency retirement, no CRAN readiness/submission, no broad platform support claim.",
+  "scope_note": "Disposable extendr packaging-mechanism fixture. Byte-identity and network-denied install are demonstrated only for the platform/toolchain recorded in this receipt; other platforms are NOT_RUN.",
+  "environment": {
+    "r_version": "R version 4.6.2 (2026-10-29)",
+    "platform": "x86_64-pc-linux-gnu",
+    "os": "Linux",
+    "arch": "x86_64",
+    "rust_toolchain": "1.85.0",
+    "cargo_version": "cargo 1.85.0 (d73d2caf9 2024-12-31)",
+    "rustc_version": "rustc 1.85.0 (4d91de4e4 2025-02-17)",
+    "tar_version": "tar (GNU tar) 1.35",
+    "xz_version": "xz (XZ Utils) 5.8.3",
+    "gzip_version": "gzip 1.14"
+  },
+  "phases": {
+    "inputs": {
+      "name": "recorded-inputs",
+      "probe_pkg_manifest_digest": "65959469095334b6e71f8325391889b5940cfce44d573a37b9d5a87ef8836e14",
+      "probe_pkg_file_count": 12,
+      "probe_pkg_manifest": ["DESCRIPTION a0ad90ac29f613ce302e8135d145876db4fc73bd586aa6dde589044b3af30842", "LICENSE d26daf8413c386ab50aae237ac35d5ceda1bf27acdc016c387a506a68e036567", "NAMESPACE f49eeaefbcdf4246f1b55666950e0d22a07e254eab106c4db3e9ad45d3c0c9d4", "R/extendr-wrappers.R 4fff01adf8712ecfc9cff8a616b0e9519ab0110debfb34ddf36eee500489af67", "src/entrypoint.c 3c1feb6b988e311ea6fd768afc1d13d61a59ef22551eaa5a6d15876c6caed0d0", "src/Makevars dccfef0be9641b44c1a86b02bfc1673437724f3b5f17db6c04981b115d62ed0a", "src/rust/build.rs 4f7d4df058a7cc1a2f6b87b837dc4c7a86b2b3b8e88e9235370626bcb516c471", "src/rust/Cargo.lock cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab", "src/rust/Cargo.toml 0c9ccb62496ef23f1df69ef9126401c0b4c951e1a83064c1901a9b7053cb6808", "src/rust/src/lib.rs 42dec077b59cf414e59966c2213a60dd5c5ec4445cc7b9cfb3733c0225e96a03", "src/rust/vendor-config.toml 77e9219c27274120197571fd165cbe4121963b5ad3bc0b20b383c86ef0ce6c2b", "src/rust/vendor.tar.xz 3dcc8e54b2524527ac3c9d739c8af4dac07e4f84b0c7419ea593d2bd1c9bb7cc"],
+      "cargo_lock_sha256": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
+      "committed_vendor_tar_sha256": "3dcc8e54b2524527ac3c9d739c8af4dac07e4f84b0c7419ea593d2bd1c9bb7cc",
+      "note": "Recorded inputs are the committed probe-pkg tree. Clean builds regenerate vendor.tar.xz from the committed Cargo.lock (the committed vendor archive is excluded from staging and preserved untouched); the source archive is R CMD build output under the documented deterministic normalization."
+    },
+    "build_1": {
+      "name": "clean-build-1",
+      "network_allowed_for_vendoring": true,
+      "cargo_home": "<probe>/out-reproducibility/build-1/cargo-home",
+      "vendor_status": 0,
+      "vendor_log": "<probe>/out-reproducibility/build-1/cargo-vendor.log",
+      "lock_sha256_before": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
+      "lock_sha256_after": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
+      "vendor_pack_status": 0,
+      "vendor_pack_tar_status": 0,
+      "vendor_pack_comp_status": 0,
+      "vendor_tar_sha256": "d8ed528e67ae966c3434aa03cdc8c1c2989f6ba9fd8c9e3086d68c32bd2c6cbb",
+      "vendor_tar_bytes": 560364,
+      "vendor_content_manifest_digest": "b361a8f0b1ea201dd62e8a1ce5b09f445bca4e1a4596d473850136d69df5a3d0",
+      "vendor_content_file_count": 529,
+      "staged_lock_sha256": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
+      "staged_vendor_tar_sha256": "d8ed528e67ae966c3434aa03cdc8c1c2989f6ba9fd8c9e3086d68c32bd2c6cbb",
+      "build_status": 0,
+      "build_log": "<probe>/out-reproducibility/build-1/r-cmd-build.log",
+      "raw_source_tarball_sha256": "898572cca10ede8251014f474f94f66e068924ba7b49bd8777d8c87a85570517",
+      "candidate_pack_status": 0,
+      "candidate_pack_tar_status": 0,
+      "candidate_pack_comp_status": 0,
+      "packaged_line_replaced": true,
+      "source_tarball": "<probe>/out-reproducibility/build-1/candidate/r28extendrprobe_0.0.0.9000.tar.gz",
+      "source_tarball_sha256": "23942ddca7065c6fb1f85530797b10ac93de827f2697e9488654788a2f0b266a",
+      "source_tarball_bytes": 566350
+    },
+    "build_2": {
+      "name": "clean-build-2",
+      "network_allowed_for_vendoring": true,
+      "cargo_home": "<probe>/out-reproducibility/build-2/cargo-home",
+      "vendor_status": 0,
+      "vendor_log": "<probe>/out-reproducibility/build-2/cargo-vendor.log",
+      "lock_sha256_before": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
+      "lock_sha256_after": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
+      "vendor_pack_status": 0,
+      "vendor_pack_tar_status": 0,
+      "vendor_pack_comp_status": 0,
+      "vendor_tar_sha256": "d8ed528e67ae966c3434aa03cdc8c1c2989f6ba9fd8c9e3086d68c32bd2c6cbb",
+      "vendor_tar_bytes": 560364,
+      "vendor_content_manifest_digest": "b361a8f0b1ea201dd62e8a1ce5b09f445bca4e1a4596d473850136d69df5a3d0",
+      "vendor_content_file_count": 529,
+      "staged_lock_sha256": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
+      "staged_vendor_tar_sha256": "d8ed528e67ae966c3434aa03cdc8c1c2989f6ba9fd8c9e3086d68c32bd2c6cbb",
+      "build_status": 0,
+      "build_log": "<probe>/out-reproducibility/build-2/r-cmd-build.log",
+      "raw_source_tarball_sha256": "52096565bb743d0db72bba138374fea68ea98b012d52fb1977ef73f995ba5cdc",
+      "candidate_pack_status": 0,
+      "candidate_pack_tar_status": 0,
+      "candidate_pack_comp_status": 0,
+      "packaged_line_replaced": true,
+      "source_tarball": "<probe>/out-reproducibility/build-2/candidate/r28extendrprobe_0.0.0.9000.tar.gz",
+      "source_tarball_sha256": "23942ddca7065c6fb1f85530797b10ac93de827f2697e9488654788a2f0b266a",
+      "source_tarball_bytes": 566350
+    },
+    "network_denial": {
+      "name": "network-denied-install",
+      "network_denial_available": true,
+      "network_denial_mode": "sudo-netns",
+      "network_denial_mechanism": "sudo unshare --net (Linux network namespace as root; loopback up; commands executed as original user; no external network)",
+      "candidate_used": "build-2",
+      "candidate_sha256": "23942ddca7065c6fb1f85530797b10ac93de827f2697e9488654788a2f0b266a",
+      "network_control": {
+        "command": "Rscript /home/runner/work/FAIR-bioHeaders-Tools-R/FAIR-bioHeaders-Tools-R/tools/probes/r29-offline-vendor-qualification/out-reproducibility/network-control.R",
+        "status": 0,
+        "output": "NETWORK_ATTEMPT\nNETWORK_NAMESPACE=net:[4026532354]\nNETWORK_DENIED\nWarning message:\nIn socketConnection(\"93.184.216.34\", 80, timeout = 2) :\n  93.184.216.34:80 cannot be opened",
+        "separate_network_namespace": true,
+        "expected": "executed socket attempt and denial in a distinct network namespace"
+      },
+      "extracted_pkg": "<probe>/out-reproducibility/extract-network-denied/r28extendrprobe",
+      "extract_status": 0,
+      "pre_install_caches_cleaned": true,
+      "install_status": 0,
+      "install_log": "<probe>/out-reproducibility/install-network-denied.log",
+      "lib": "<probe>/out-reproducibility/r-lib-network-denied",
+      "cargo_home": "<probe>/out-reproducibility/cargo-home-network-denied",
+      "archive_used": true
+    },
+    "r_native": {
+      "name": "r-native-installed-network-denied",
+      "loaded": true
+    },
+    "negative_controls": {
+      "name": "negative-controls"
+    }
+  },
+  "tests": [
+    {
+      "name": "inputs_recorded",
+      "ok": true,
+      "files": 12,
+      "manifest_digest": "65959469095334b6e71f8325391889b5940cfce44d573a37b9d5a87ef8836e14",
+      "lock_sha256": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab"
+    },
+    {
+      "name": "deterministic_pack_tools_available",
+      "ok": true,
+      "tar": "tar (GNU tar) 1.35",
+      "xz": "xz (XZ Utils) 5.8.3",
+      "gzip": "gzip 1.14"
+    },
+    {
+      "name": "vendor_build_1_ok",
+      "ok": true,
+      "vendor_status": 0,
+      "pack_status": 0,
+      "sha256": "d8ed528e67ae966c3434aa03cdc8c1c2989f6ba9fd8c9e3086d68c32bd2c6cbb",
+      "files": 529
+    },
+    {
+      "name": "source_build_1_ok",
+      "ok": true,
+      "build_status": 0,
+      "normalize_status": 0,
+      "pack_status": 0,
+      "packaged_replaced": true,
+      "raw_sha256": "898572cca10ede8251014f474f94f66e068924ba7b49bd8777d8c87a85570517",
+      "sha256": "23942ddca7065c6fb1f85530797b10ac93de827f2697e9488654788a2f0b266a"
+    },
+    {
+      "name": "vendor_build_2_ok",
+      "ok": true,
+      "vendor_status": 0,
+      "pack_status": 0,
+      "sha256": "d8ed528e67ae966c3434aa03cdc8c1c2989f6ba9fd8c9e3086d68c32bd2c6cbb",
+      "files": 529
+    },
+    {
+      "name": "source_build_2_ok",
+      "ok": true,
+      "build_status": 0,
+      "normalize_status": 0,
+      "pack_status": 0,
+      "packaged_replaced": true,
+      "raw_sha256": "52096565bb743d0db72bba138374fea68ea98b012d52fb1977ef73f995ba5cdc",
+      "sha256": "23942ddca7065c6fb1f85530797b10ac93de827f2697e9488654788a2f0b266a"
+    },
+    {
+      "name": "vendor_lock_preserved",
+      "ok": true,
+      "committed": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
+      "build_1_before": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
+      "build_1_after": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
+      "build_2_before": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
+      "build_2_after": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab"
+    },
+    {
+      "name": "vendor_content_manifests_identical",
+      "ok": true,
+      "build_1": "b361a8f0b1ea201dd62e8a1ce5b09f445bca4e1a4596d473850136d69df5a3d0",
+      "build_2": "b361a8f0b1ea201dd62e8a1ce5b09f445bca4e1a4596d473850136d69df5a3d0"
+    },
+    {
+      "name": "vendor_archives_byte_identical",
+      "ok": true,
+      "build_1": "d8ed528e67ae966c3434aa03cdc8c1c2989f6ba9fd8c9e3086d68c32bd2c6cbb",
+      "build_2": "d8ed528e67ae966c3434aa03cdc8c1c2989f6ba9fd8c9e3086d68c32bd2c6cbb"
+    },
+    {
+      "name": "source_archives_byte_identical",
+      "ok": true,
+      "build_1": "23942ddca7065c6fb1f85530797b10ac93de827f2697e9488654788a2f0b266a",
+      "build_2": "23942ddca7065c6fb1f85530797b10ac93de827f2697e9488654788a2f0b266a",
+      "raw_build_1": "898572cca10ede8251014f474f94f66e068924ba7b49bd8777d8c87a85570517",
+      "raw_build_2": "52096565bb743d0db72bba138374fea68ea98b012d52fb1977ef73f995ba5cdc",
+      "note": "Raw R CMD build outputs embed Packaged/gzip timestamps and are not claimed identical; the qualified archives are the documented deterministic normalizations."
+    },
+    {
+      "name": "network_denial_attempted_network_fails",
+      "ok": true,
+      "command": "Rscript /home/runner/work/FAIR-bioHeaders-Tools-R/FAIR-bioHeaders-Tools-R/tools/probes/r29-offline-vendor-qualification/out-reproducibility/network-control.R",
+      "status": 0,
+      "output": "NETWORK_ATTEMPT\nNETWORK_NAMESPACE=net:[4026532354]\nNETWORK_DENIED\nWarning message:\nIn socketConnection(\"93.184.216.34\", 80, timeout = 2) :\n  93.184.216.34:80 cannot be opened",
+      "separate_network_namespace": true,
+      "expected": "executed socket attempt and denial in a distinct network namespace"
+    },
+    {
+      "name": "network_denial_install",
+      "ok": true,
+      "status": 0,
+      "log": "<probe>/out-reproducibility/install-network-denied.log"
+    },
+    {
+      "name": "network_denial_install_used_packaged_archive",
+      "ok": true,
+      "evidence": "install log must contain packaged archive marker"
+    },
+    {
+      "name": "network_denial_install_used_offline_flags",
+      "ok": true,
+      "evidence": "install log contains offline flags"
+    },
+    {
+      "name": "network_denial_install_no_inherited_target_cache",
+      "ok": true,
+      "pre_install_caches_cleaned": true
+    },
+    {
+      "name": "raw_echo",
+      "ok": true
+    },
+    {
+      "name": "raw_with_nul",
+      "ok": true
+    },
+    {
+      "name": "raw_nul_count",
+      "ok": true
+    },
+    {
+      "name": "raw_non_utf8",
+      "ok": true
+    },
+    {
+      "name": "raw_roundtrip_structured",
+      "ok": true
+    },
+    {
+      "name": "structured_ok",
+      "ok": true
+    },
+    {
+      "name": "structured_err_result",
+      "ok": true
+    },
+    {
+      "name": "error_conversion_is_error",
+      "ok": true,
+      "message": "boom-from-rust"
+    },
+    {
+      "name": "cleanup_success",
+      "ok": true,
+      "marker": "dropped:ok"
+    },
+    {
+      "name": "cleanup_error_drop",
+      "ok": true,
+      "marker": "dropped:error"
+    },
+    {
+      "name": "panic_converted_to_r_error",
+      "ok": true,
+      "message": "r28 probe intentional panic"
+    },
+    {
+      "name": "boundary_2pow53_minus_1_within",
+      "ok": true
+    },
+    {
+      "name": "boundary_2pow53_exceeds",
+      "ok": true
+    },
+    {
+      "name": "boundary_string_within",
+      "ok": true
+    },
+    {
+      "name": "boundary_string_exceeds_lossless",
+      "ok": true
+    },
+    {
+      "name": "boundary_string_i64_min",
+      "ok": true,
+      "result": {
+        "status": "ok",
+        "input": "-9223372036854775808",
+        "parsed_i64": -9.2233720368547758e+18,
+        "exact_string": "-9223372036854775808",
+        "exceeds_2pow53_minus_1": true,
+        "within_2pow53_minus_1": false,
+        "classification": "exceeds-2^53-1",
+        "policy": "lossless-string-or-i64; no silent f64 rounding"
+      }
+    },
+    {
+      "name": "negative_control_missing_archive_fails",
+      "ok": true,
+      "status": 1,
+      "saw_error": true,
+      "network_denied": true
+    },
+    {
+      "name": "negative_control_corrupt_archive_fails",
+      "ok": true,
+      "status": 1,
+      "saw_error": true,
+      "network_denied": true
+    },
+    {
+      "name": "negative_control_tampered_vendor_checksum_fails",
+      "ok": true,
+      "victim": "extendr-api/build.rs",
+      "flip_offset": 1083,
+      "orig_sha256": "a439f66129c12e07a01d01b093526dbf3467bf885c91dc94f19d5fd2574669b9",
+      "tampered_sha256": "34eba21176448c981a6eaafcb4ae02eecb5dfd0d768f6971c5feb1dfc4fc2e26",
+      "pack_status": 0,
+      "install_status": 1,
+      "saw_checksum_error": true,
+      "network_denied": true,
+      "log": "<probe>/out-reproducibility/neg-tampered-vendor.log"
+    },
+    {
+      "name": "negative_control_tampered_source_tarball_detected",
+      "ok": true,
+      "recorded_sha256": "23942ddca7065c6fb1f85530797b10ac93de827f2697e9488654788a2f0b266a",
+      "tampered_sha256": "21be99708f6d84887c56df24b8437f765a2d606c825599968c46049f4d7797c4",
+      "digest_mismatch_detected": true,
+      "flip_offset": 566346,
+      "extract_status": 2,
+      "extract_output": "\ngzip: stdin: not in gzip format\ntar: Child returned status 1\ntar: Error is not recoverable: exiting now"
+    },
+    {
+      "name": "negative_control_pack_failure_propagates",
+      "ok": true,
+      "status": 2,
+      "tar_status": 2,
+      "comp_status": "NA",
+      "output_absent": true,
+      "expected": "nonexistent tar member fails; failure propagates; no output archive produced"
+    },
+    {
+      "name": "negative_control_receipt_summary_fail_closed",
+      "ok": true,
+      "zero": "FAIL",
+      "single": "FAIL",
+      "dup": "FAIL",
+      "missing": "FAIL",
+      "one_failure": "FAIL"
+    }
+  ],
+  "summary": {
+    "status": "PASS",
+    "total": 37,
+    "passed": 37,
+    "failed": 0,
+    "missing_required": [],
+    "has_duplicates": false,
+    "duplicate_name": "NA",
+    "required_count": 37,
+    "required_tests": ["inputs_recorded", "deterministic_pack_tools_available", "vendor_build_1_ok", "vendor_build_2_ok", "vendor_lock_preserved", "vendor_content_manifests_identical", "vendor_archives_byte_identical", "source_build_1_ok", "source_build_2_ok", "source_archives_byte_identical", "network_denial_attempted_network_fails", "network_denial_install", "network_denial_install_used_packaged_archive", "network_denial_install_used_offline_flags", "network_denial_install_no_inherited_target_cache", "raw_echo", "raw_with_nul", "raw_nul_count", "raw_non_utf8", "raw_roundtrip_structured", "structured_ok", "structured_err_result", "error_conversion_is_error", "cleanup_success", "cleanup_error_drop", "panic_converted_to_r_error", "boundary_2pow53_minus_1_within", "boundary_2pow53_exceeds", "boundary_string_within", "boundary_string_exceeds_lossless", "boundary_string_i64_min", "negative_control_missing_archive_fails", "negative_control_corrupt_archive_fails", "negative_control_tampered_vendor_checksum_fails", "negative_control_tampered_source_tarball_detected", "negative_control_pack_failure_propagates", "negative_control_receipt_summary_fail_closed"]
+  },
+  "archive_reproducibility": {
+    "vendor_tarball_sha256": "d8ed528e67ae966c3434aa03cdc8c1c2989f6ba9fd8c9e3086d68c32bd2c6cbb",
+    "source_tarball_sha256": "23942ddca7065c6fb1f85530797b10ac93de827f2697e9488654788a2f0b266a",
+    "cargo_lock_sha256": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
+    "vendor_byte_identical": true,
+    "source_byte_identical": true,
+    "claim": "DEMONSTRATED",
+    "scope": "Two independent clean builds (fresh CARGO_HOME, fresh staging, no inherited target/vendor state) on Linux x86_64; byte-identity demonstrated only for this platform/toolchain combination. Other platforms NOT_RUN.",
+    "normalization_recipe": {
+      "vendor": "GNU tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --format=gnu -C <rust-src> -cf <tmp.tar> vendor; then xz -T1 -c <tmp.tar> > vendor.tar.xz (two stages; tar and compressor exit statuses checked separately; compression only after tar succeeds)",
+      "source": "R CMD build; extract; replace '^Packaged:' DESCRIPTION line with the fixed recorded value; set all mtimes to 1970-01-01T00:00:00Z; GNU tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --format=gnu -C <normalized> -cf <tmp.tar> r28extendrprobe; then gzip -n -c <tmp.tar> > candidate.tar.gz (two stages; statuses checked separately)",
+      "packaged_replacement": "Packaged: 1970-01-01 00:00:00 UTC; r29-reproducible-fixture",
+      "rationale": "R CMD build (R 4.6.2 observed) stamps Packaged with current time/user and gzip embeds header time; the qualified source archive is the deterministic normalization of that output, and the installed candidate is exactly those normalized bytes."
+    }
+  },
+  "portability_note": "Absolute paths sanitized where practical via <probe> prefix; receipt records platform/tool identities and the full input manifest for independent re-verification.",
+  "finished_utc": "2026-12-04T14:43:14Z"
+}
