@@ -96,7 +96,25 @@ This extension qualifies a clean source-package installation under **actual OS-l
 
 **Evidence boundaries:** native Linux CI execution is distinguished from emulation. Windows/Alpine/musl/other untested combinations are NOT_RUN/unsupported. This is packaging-mechanism evidence, not production-wrapper, CRAN, or broad platform acceptance. G1 remains gated.
 
-**Archive reproducibility:** vendor tarball bytes are **NOT_CLAIMED** reproducible in this run. `cargo vendor`/tar output may be environment-sensitive; no independent regeneration equality is demonstrated. Any future deterministic-archive claim requires independent regeneration equality evidence.
+**Archive reproducibility:** vendor tarball bytes are **NOT_CLAIMED** reproducible in this run. `cargo vendor`/tar output may be environment-sensitive; no independent regeneration equality is demonstrated. Any future deterministic-archive claim requires independent regeneration equality evidence. See §2c for the reproducibility extension that demonstrates such equality under a documented deterministic normalization.
+
+## 2c. Reproducible-archive qualification (disposable fixture, extension)
+
+**Script:** `tools/probes/r29-offline-vendor-qualification/run-reproducibility-qualification.R`
+**Receipt:** `tools/probes/r29-offline-vendor-qualification/receipt-reproducibility.json` (new; historical `receipt.json` and `receipt-network-denial.json` preserved unchanged)
+**CI:** `.github/workflows/r29-reproducibility-qualification.yml` (native ubuntu-latest Linux; no emulation claim)
+
+This extension makes the packaging fixture **reproducible and independently verifiable**:
+
+1. **Recorded inputs:** full SHA-256 manifest of the committed `probe-pkg` tree, committed `Cargo.lock` digest, and exact toolchain identities (R, rustc/cargo 1.85.0, GNU tar, xz, gzip, platform).
+2. **Two independent clean builds:** each with fresh `CARGO_HOME`, fresh staging, no inherited target/vendor state. `cargo vendor --locked` regenerates vendored sources from the committed lock (the committed `vendor.tar.xz` is excluded from staging and preserved untouched); lock preservation is verified before/after.
+3. **Deterministic normalization (documented recipe):** vendor archive = GNU tar `--sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --format=gnu` piped to `xz -T1`. Source archive = `R CMD build` output, extracted, `Packaged:` DESCRIPTION line replaced with the fixed recorded value (`Packaged: 1970-01-01 00:00:00 UTC; r29-reproducible-fixture`), all mtimes set to epoch 0, repacked with the same GNU tar flags piped to `gzip -n`. Raw `R CMD build` outputs embed current-time `Packaged`/gzip header timestamps (R 4.6.2 observed; `SOURCE_DATE_EPOCH` not honored for `Packaged`) and are **not** claimed identical; the qualified source archive is the deterministic normalization, and the installed candidate is exactly those bytes.
+4. **Byte-identity requirement:** both vendor archives and both normalized source archives must be SHA-256-identical across the two builds; vendor per-file content manifests must also match. CI independently recomputes digests of the actual archive bytes and compares them with the receipt.
+5. **Network-denied install of the second build's exact candidate:** fresh extraction, clean Cargo home/target, attempted-network control in a distinct network namespace (same corrected transport as §2b), `R CMD INSTALL` inside the denial, packaged-archive/offline-flags/clean-build markers required.
+6. **R-native checks:** the same 16-check installed-package surface with required-name/count/outcome enforcement.
+7. **Artifact-corruption and accounting controls:** missing archive fails with expected diagnostic; corrupt archive fails extraction; a single flipped byte inside a vendored crate file (valid xz, changed content) must fail the install with a cargo checksum error; a flipped byte in the source tarball must be detected by digest mismatch AND fail extraction; summary fail-closed (zero/single/duplicate/missing/one-failure => FAIL).
+
+**Evidence boundaries:** byte-identity and network-denied installation are demonstrated only for the platform/toolchain recorded in the receipt (native Linux CI). macOS local runs without a network namespace fail closed on the denial-required tests; other platforms remain NOT_RUN. This is packaging-mechanism evidence only: no production FH binding before G1 and explicit authorization, no dependency retirement, no CRAN submission or publication.
 
 ## 3. Native R checks of installation/loading and relevant artifact/resource/error boundaries
 
@@ -165,8 +183,9 @@ This prep package does not satisfy R #31. Handoff to R #31 requires:
 
 - Disposable probe fixture: `tools/probes/r29-offline-vendor-qualification/`
 - Historical Cargo-offline receipt (preserved): `tools/probes/r29-offline-vendor-qualification/receipt.json`
-- Network-denied source-install receipt (new): `tools/probes/r29-offline-vendor-qualification/receipt-network-denial.json`
-- CI workflow (native Linux): `.github/workflows/r29-network-denial-qualification.yml`
-- Install/log artifacts: `tools/probes/r29-offline-vendor-qualification/out/`, `tools/probes/r29-offline-vendor-qualification/out-network-denial/`
+- Network-denied source-install receipt (preserved): `tools/probes/r29-offline-vendor-qualification/receipt-network-denial.json`
+- Reproducible-archive receipt (new): `tools/probes/r29-offline-vendor-qualification/receipt-reproducibility.json`
+- CI workflows (native Linux): `.github/workflows/r29-network-denial-qualification.yml`, `.github/workflows/r29-reproducibility-qualification.yml`
+- Install/log artifacts: `tools/probes/r29-offline-vendor-qualification/out/`, `tools/probes/r29-offline-vendor-qualification/out-network-denial/`, `tools/probes/r29-offline-vendor-qualification/out-reproducibility/`
 
 All claims in this document are bounded by those receipts and the cited source files. Missing/NOT_RUN/unsupported cells are not passes.
