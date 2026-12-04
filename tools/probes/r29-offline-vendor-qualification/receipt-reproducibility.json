@@ -2,7 +2,7 @@
   "probe": "r29-reproducible-archive-qualification",
   "extends": "r29-offline-vendor-qualification",
   "issue": "FAIR-bioHeaders/FAIR-bioHeaders-Tools-R#29",
-  "timestamp_utc": "2026-12-04T14:28:13Z",
+  "timestamp_utc": "2026-12-04T14:42:57Z",
   "g1_note": "G1 remains gated; this is bounded packaging-mechanism qualification evidence only. No production wrapper/cutover, no dependency retirement, no CRAN readiness/submission, no broad platform support claim.",
   "scope_note": "Disposable extendr packaging-mechanism fixture. Byte-identity and network-denied install are demonstrated only for the platform/toolchain recorded in this receipt; other platforms are NOT_RUN.",
   "environment": {
@@ -36,6 +36,8 @@
       "lock_sha256_before": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
       "lock_sha256_after": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
       "vendor_pack_status": 0,
+      "vendor_pack_tar_status": 0,
+      "vendor_pack_comp_status": 0,
       "vendor_tar_sha256": "d8ed528e67ae966c3434aa03cdc8c1c2989f6ba9fd8c9e3086d68c32bd2c6cbb",
       "vendor_tar_bytes": 560364,
       "vendor_content_manifest_digest": "b361a8f0b1ea201dd62e8a1ce5b09f445bca4e1a4596d473850136d69df5a3d0",
@@ -44,8 +46,10 @@
       "staged_vendor_tar_sha256": "d8ed528e67ae966c3434aa03cdc8c1c2989f6ba9fd8c9e3086d68c32bd2c6cbb",
       "build_status": 0,
       "build_log": "<probe>/out-reproducibility/build-1/r-cmd-build.log",
-      "raw_source_tarball_sha256": "c035e70df8d501fb61ea6db8e53b5d51ae387f6176615bedd330c0f5823bd3c6",
+      "raw_source_tarball_sha256": "898572cca10ede8251014f474f94f66e068924ba7b49bd8777d8c87a85570517",
       "candidate_pack_status": 0,
+      "candidate_pack_tar_status": 0,
+      "candidate_pack_comp_status": 0,
       "packaged_line_replaced": true,
       "source_tarball": "<probe>/out-reproducibility/build-1/candidate/r28extendrprobe_0.0.0.9000.tar.gz",
       "source_tarball_sha256": "23942ddca7065c6fb1f85530797b10ac93de827f2697e9488654788a2f0b266a",
@@ -60,6 +64,8 @@
       "lock_sha256_before": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
       "lock_sha256_after": "cf2a722ee661ac80f6701d833ecc0b02f631a545b9e271f75461aaa03ec9b1ab",
       "vendor_pack_status": 0,
+      "vendor_pack_tar_status": 0,
+      "vendor_pack_comp_status": 0,
       "vendor_tar_sha256": "d8ed528e67ae966c3434aa03cdc8c1c2989f6ba9fd8c9e3086d68c32bd2c6cbb",
       "vendor_tar_bytes": 560364,
       "vendor_content_manifest_digest": "b361a8f0b1ea201dd62e8a1ce5b09f445bca4e1a4596d473850136d69df5a3d0",
@@ -68,8 +74,10 @@
       "staged_vendor_tar_sha256": "d8ed528e67ae966c3434aa03cdc8c1c2989f6ba9fd8c9e3086d68c32bd2c6cbb",
       "build_status": 0,
       "build_log": "<probe>/out-reproducibility/build-2/r-cmd-build.log",
-      "raw_source_tarball_sha256": "c86396d412f1a824f57a589ace9ac412cee0292b010de7cd4192ceabaa026929",
+      "raw_source_tarball_sha256": "52096565bb743d0db72bba138374fea68ea98b012d52fb1977ef73f995ba5cdc",
       "candidate_pack_status": 0,
+      "candidate_pack_tar_status": 0,
+      "candidate_pack_comp_status": 0,
       "packaged_line_replaced": true,
       "source_tarball": "<probe>/out-reproducibility/build-2/candidate/r28extendrprobe_0.0.0.9000.tar.gz",
       "source_tarball_sha256": "23942ddca7065c6fb1f85530797b10ac93de827f2697e9488654788a2f0b266a",
@@ -85,7 +93,7 @@
       "network_control": {
         "command": "Rscript /home/runner/work/FAIR-bioHeaders-Tools-R/FAIR-bioHeaders-Tools-R/tools/probes/r29-offline-vendor-qualification/out-reproducibility/network-control.R",
         "status": 0,
-        "output": "NETWORK_ATTEMPT\nNETWORK_NAMESPACE=net:[4026532307]\nNETWORK_DENIED\nWarning message:\nIn socketConnection(\"93.184.216.34\", 80, timeout = 2) :\n  93.184.216.34:80 cannot be opened",
+        "output": "NETWORK_ATTEMPT\nNETWORK_NAMESPACE=net:[4026532354]\nNETWORK_DENIED\nWarning message:\nIn socketConnection(\"93.184.216.34\", 80, timeout = 2) :\n  93.184.216.34:80 cannot be opened",
         "separate_network_namespace": true,
         "expected": "executed socket attempt and denial in a distinct network namespace"
       },
@@ -136,7 +144,7 @@
       "normalize_status": 0,
       "pack_status": 0,
       "packaged_replaced": true,
-      "raw_sha256": "c035e70df8d501fb61ea6db8e53b5d51ae387f6176615bedd330c0f5823bd3c6",
+      "raw_sha256": "898572cca10ede8251014f474f94f66e068924ba7b49bd8777d8c87a85570517",
       "sha256": "23942ddca7065c6fb1f85530797b10ac93de827f2697e9488654788a2f0b266a"
     },
     {
@@ -154,7 +162,7 @@
       "normalize_status": 0,
       "pack_status": 0,
       "packaged_replaced": true,
-      "raw_sha256": "c86396d412f1a824f57a589ace9ac412cee0292b010de7cd4192ceabaa026929",
+      "raw_sha256": "52096565bb743d0db72bba138374fea68ea98b012d52fb1977ef73f995ba5cdc",
       "sha256": "23942ddca7065c6fb1f85530797b10ac93de827f2697e9488654788a2f0b266a"
     },
     {
@@ -183,8 +191,8 @@
       "ok": true,
       "build_1": "23942ddca7065c6fb1f85530797b10ac93de827f2697e9488654788a2f0b266a",
       "build_2": "23942ddca7065c6fb1f85530797b10ac93de827f2697e9488654788a2f0b266a",
-      "raw_build_1": "c035e70df8d501fb61ea6db8e53b5d51ae387f6176615bedd330c0f5823bd3c6",
-      "raw_build_2": "c86396d412f1a824f57a589ace9ac412cee0292b010de7cd4192ceabaa026929",
+      "raw_build_1": "898572cca10ede8251014f474f94f66e068924ba7b49bd8777d8c87a85570517",
+      "raw_build_2": "52096565bb743d0db72bba138374fea68ea98b012d52fb1977ef73f995ba5cdc",
       "note": "Raw R CMD build outputs embed Packaged/gzip timestamps and are not claimed identical; the qualified archives are the documented deterministic normalizations."
     },
     {
@@ -192,7 +200,7 @@
       "ok": true,
       "command": "Rscript /home/runner/work/FAIR-bioHeaders-Tools-R/FAIR-bioHeaders-Tools-R/tools/probes/r29-offline-vendor-qualification/out-reproducibility/network-control.R",
       "status": 0,
-      "output": "NETWORK_ATTEMPT\nNETWORK_NAMESPACE=net:[4026532307]\nNETWORK_DENIED\nWarning message:\nIn socketConnection(\"93.184.216.34\", 80, timeout = 2) :\n  93.184.216.34:80 cannot be opened",
+      "output": "NETWORK_ATTEMPT\nNETWORK_NAMESPACE=net:[4026532354]\nNETWORK_DENIED\nWarning message:\nIn socketConnection(\"93.184.216.34\", 80, timeout = 2) :\n  93.184.216.34:80 cannot be opened",
       "separate_network_namespace": true,
       "expected": "executed socket attempt and denial in a distinct network namespace"
     },
@@ -333,6 +341,15 @@
       "extract_output": "\ngzip: stdin: not in gzip format\ntar: Child returned status 1\ntar: Error is not recoverable: exiting now"
     },
     {
+      "name": "negative_control_pack_failure_propagates",
+      "ok": true,
+      "status": 2,
+      "tar_status": 2,
+      "comp_status": "NA",
+      "output_absent": true,
+      "expected": "nonexistent tar member fails; failure propagates; no output archive produced"
+    },
+    {
       "name": "negative_control_receipt_summary_fail_closed",
       "ok": true,
       "zero": "FAIL",
@@ -344,14 +361,14 @@
   ],
   "summary": {
     "status": "PASS",
-    "total": 36,
-    "passed": 36,
+    "total": 37,
+    "passed": 37,
     "failed": 0,
     "missing_required": [],
     "has_duplicates": false,
     "duplicate_name": "NA",
-    "required_count": 36,
-    "required_tests": ["inputs_recorded", "deterministic_pack_tools_available", "vendor_build_1_ok", "vendor_build_2_ok", "vendor_lock_preserved", "vendor_content_manifests_identical", "vendor_archives_byte_identical", "source_build_1_ok", "source_build_2_ok", "source_archives_byte_identical", "network_denial_attempted_network_fails", "network_denial_install", "network_denial_install_used_packaged_archive", "network_denial_install_used_offline_flags", "network_denial_install_no_inherited_target_cache", "raw_echo", "raw_with_nul", "raw_nul_count", "raw_non_utf8", "raw_roundtrip_structured", "structured_ok", "structured_err_result", "error_conversion_is_error", "cleanup_success", "cleanup_error_drop", "panic_converted_to_r_error", "boundary_2pow53_minus_1_within", "boundary_2pow53_exceeds", "boundary_string_within", "boundary_string_exceeds_lossless", "boundary_string_i64_min", "negative_control_missing_archive_fails", "negative_control_corrupt_archive_fails", "negative_control_tampered_vendor_checksum_fails", "negative_control_tampered_source_tarball_detected", "negative_control_receipt_summary_fail_closed"]
+    "required_count": 37,
+    "required_tests": ["inputs_recorded", "deterministic_pack_tools_available", "vendor_build_1_ok", "vendor_build_2_ok", "vendor_lock_preserved", "vendor_content_manifests_identical", "vendor_archives_byte_identical", "source_build_1_ok", "source_build_2_ok", "source_archives_byte_identical", "network_denial_attempted_network_fails", "network_denial_install", "network_denial_install_used_packaged_archive", "network_denial_install_used_offline_flags", "network_denial_install_no_inherited_target_cache", "raw_echo", "raw_with_nul", "raw_nul_count", "raw_non_utf8", "raw_roundtrip_structured", "structured_ok", "structured_err_result", "error_conversion_is_error", "cleanup_success", "cleanup_error_drop", "panic_converted_to_r_error", "boundary_2pow53_minus_1_within", "boundary_2pow53_exceeds", "boundary_string_within", "boundary_string_exceeds_lossless", "boundary_string_i64_min", "negative_control_missing_archive_fails", "negative_control_corrupt_archive_fails", "negative_control_tampered_vendor_checksum_fails", "negative_control_tampered_source_tarball_detected", "negative_control_pack_failure_propagates", "negative_control_receipt_summary_fail_closed"]
   },
   "archive_reproducibility": {
     "vendor_tarball_sha256": "d8ed528e67ae966c3434aa03cdc8c1c2989f6ba9fd8c9e3086d68c32bd2c6cbb",
@@ -362,12 +379,12 @@
     "claim": "DEMONSTRATED",
     "scope": "Two independent clean builds (fresh CARGO_HOME, fresh staging, no inherited target/vendor state) on Linux x86_64; byte-identity demonstrated only for this platform/toolchain combination. Other platforms NOT_RUN.",
     "normalization_recipe": {
-      "vendor": "GNU tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --format=gnu -C <rust-src> -cf - vendor | xz -T1 -c",
-      "source": "R CMD build; extract; replace '^Packaged:' DESCRIPTION line with the fixed recorded value; set all mtimes to 1970-01-01T00:00:00Z; GNU tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --format=gnu -C <normalized> -cf - r28extendrprobe | gzip -n -c",
+      "vendor": "GNU tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --format=gnu -C <rust-src> -cf <tmp.tar> vendor; then xz -T1 -c <tmp.tar> > vendor.tar.xz (two stages; tar and compressor exit statuses checked separately; compression only after tar succeeds)",
+      "source": "R CMD build; extract; replace '^Packaged:' DESCRIPTION line with the fixed recorded value; set all mtimes to 1970-01-01T00:00:00Z; GNU tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --format=gnu -C <normalized> -cf <tmp.tar> r28extendrprobe; then gzip -n -c <tmp.tar> > candidate.tar.gz (two stages; statuses checked separately)",
       "packaged_replacement": "Packaged: 1970-01-01 00:00:00 UTC; r29-reproducible-fixture",
       "rationale": "R CMD build (R 4.6.2 observed) stamps Packaged with current time/user and gzip embeds header time; the qualified source archive is the deterministic normalization of that output, and the installed candidate is exactly those normalized bytes."
     }
   },
   "portability_note": "Absolute paths sanitized where practical via <probe> prefix; receipt records platform/tool identities and the full input manifest for independent re-verification.",
-  "finished_utc": "2026-12-04T14:28:26Z"
+  "finished_utc": "2026-12-04T14:43:14Z"
 }
