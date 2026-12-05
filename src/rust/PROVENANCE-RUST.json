@@ -3,17 +3,15 @@
     "repository": "FAIR-bioHeaders/FAIR-bioHeaders-Tools",
     "tag": "core-v0.4.0",
     "commit": "23c2ccd198e709fbb948fc013074647234409766",
-    "crates_vendored": [
-      "fair-bioheaders-tools",
-      "fair-bioheaders-tools-bundles"
-    ],
+    "crates_vendored": ["fair-bioheaders-tools", "fair-bioheaders-tools-bundles"],
     "note": "Immutable engine source copy from the core-v0.4.0 tag; the two engine crates and the workspace root are vendored verbatim except the workspace members list is narrowed to the two path crates used by this binding (no CAPI/Python crates). Never edited here.",
     "manifest": [
       {
         "file": "Cargo.lock",
         "sha256": "7b8e8b96c49b7e9bb5ca910962e68e5ce278e55f8bf1b4acb8fa9a3bcff3df35",
         "bytes": 54159,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "7b8e8b96c49b7e9bb5ca910962e68e5ce278e55f8bf1b4acb8fa9a3bcff3df35"
       },
       {
         "file": "Cargo.toml",
@@ -26,550 +24,640 @@
         "file": "crates/fair-bioheaders-tools-bundles/Cargo.toml",
         "sha256": "46bc758fdd40e57b343f0258cdf6412bbccd9435bbba95fcc0a24d5a75d57be0",
         "bytes": 348,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "46bc758fdd40e57b343f0258cdf6412bbccd9435bbba95fcc0a24d5a75d57be0"
       },
       {
         "file": "crates/fair-bioheaders-tools-bundles/data/bundle.json",
         "sha256": "e4069b5663d5922eb8e4cbe76bff09300fd4cd9a8390776ff36e61d49d14724b",
         "bytes": 5809,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "e4069b5663d5922eb8e4cbe76bff09300fd4cd9a8390776ff36e61d49d14724b"
       },
       {
         "file": "crates/fair-bioheaders-tools-bundles/data/fhgm/fhgm-model-0.1.json",
         "sha256": "56c0a5a91e9e56c50c0919a375505c01f52bce5f1792841c40b87b1cd18e9336",
         "bytes": 12039,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "56c0a5a91e9e56c50c0919a375505c01f52bce5f1792841c40b87b1cd18e9336"
       },
       {
         "file": "crates/fair-bioheaders-tools-bundles/data/fhgm/fhgm-model-draft.json",
         "sha256": "b7075e5872e0a5ffce5ae61c590ce182f1f219fa269413cad3b1a966753cfeae",
         "bytes": 11522,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "b7075e5872e0a5ffce5ae61c590ce182f1f219fa269413cad3b1a966753cfeae"
       },
       {
         "file": "crates/fair-bioheaders-tools-bundles/data/fhgm/fhgm-transport-draft.json",
         "sha256": "533b3120f4a86590f1b60a2175487597c99b646b3d092b7818b1f682c6cecf9b",
         "bytes": 3191,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "533b3120f4a86590f1b60a2175487597c99b646b3d092b7818b1f682c6cecf9b"
       },
       {
         "file": "crates/fair-bioheaders-tools-bundles/data/fhgm/registry.json",
         "sha256": "783c8c722aab3088b7d7cc0fd2d7e681aec6717bb35ebd5732d3806505db2b0e",
         "bytes": 13056,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "783c8c722aab3088b7d7cc0fd2d7e681aec6717bb35ebd5732d3806505db2b0e"
       },
       {
         "file": "crates/fair-bioheaders-tools-bundles/data/profiles/python.json",
         "sha256": "19ccc185793fec3b76917253d1d8ab8f250976866c1562d0384ba20df1e9b260",
         "bytes": 539,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "19ccc185793fec3b76917253d1d8ab8f250976866c1562d0384ba20df1e9b260"
       },
       {
         "file": "crates/fair-bioheaders-tools-bundles/data/profiles/test-narrow.json",
         "sha256": "56477876d5a7027073e51689852b78591dd44e3cd0f70e0e75791c7ee11342a3",
         "bytes": 502,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "56477876d5a7027073e51689852b78591dd44e3cd0f70e0e75791c7ee11342a3"
       },
       {
         "file": "crates/fair-bioheaders-tools-bundles/data/schemas/fhgff3-1.0.json",
         "sha256": "f89635f252f6e204944de99e6c40bad1b0c9b37af5108fce05ee63f6dfd40bbd",
         "bytes": 22500,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "f89635f252f6e204944de99e6c40bad1b0c9b37af5108fce05ee63f6dfd40bbd"
       },
       {
         "file": "crates/fair-bioheaders-tools-bundles/data/schemas/fhgff3-1.1.json",
         "sha256": "20ce320f5d706f11ed21cdece4dfb56e3568b50be126e25b4016f46f2e8e416c",
         "bytes": 24080,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "20ce320f5d706f11ed21cdece4dfb56e3568b50be126e25b4016f46f2e8e416c"
       },
       {
         "file": "crates/fair-bioheaders-tools-bundles/data/schemas/fhgff3-1.2.json",
         "sha256": "1942be4cefc8b3a2537942c2252b45fbcef87a5532486e4fd0f5d4c540e0fbf9",
         "bytes": 26955,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "1942be4cefc8b3a2537942c2252b45fbcef87a5532486e4fd0f5d4c540e0fbf9"
       },
       {
         "file": "crates/fair-bioheaders-tools-bundles/data/schemas/fhp-1.0.json",
         "sha256": "e3f8f45260b833f931644e87ff7530cb9b4151e67094023dd96edde9a1d90366",
         "bytes": 20184,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "e3f8f45260b833f931644e87ff7530cb9b4151e67094023dd96edde9a1d90366"
       },
       {
         "file": "crates/fair-bioheaders-tools-bundles/data/schemas/fhp-1.1.json",
         "sha256": "2409739d4a223164ca368f93afa78c8f1e3809fb04ec46cc9a793cc5aaaba427",
         "bytes": 21806,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "2409739d4a223164ca368f93afa78c8f1e3809fb04ec46cc9a793cc5aaaba427"
       },
       {
         "file": "crates/fair-bioheaders-tools-bundles/data/schemas/fhp-1.2.json",
         "sha256": "92a0b3cbcfe69939ebfaac69f0c5958ce426c005873efe8d3e3eb0fc0dab6de5",
         "bytes": 24681,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "92a0b3cbcfe69939ebfaac69f0c5958ce426c005873efe8d3e3eb0fc0dab6de5"
       },
       {
         "file": "crates/fair-bioheaders-tools-bundles/data/schemas/fhr-1.json",
         "sha256": "e3d3843e1a1646e12495ccc9a615df94b7abe71b833c5f336c59444e0a49620a",
         "bytes": 7112,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "e3d3843e1a1646e12495ccc9a615df94b7abe71b833c5f336c59444e0a49620a"
       },
       {
         "file": "crates/fair-bioheaders-tools-bundles/data/schemas/fhr-2.0.json",
         "sha256": "168a60467e3651dfdfe9855747f38257d5889bfcce6ec8661d9a378762a362dd",
         "bytes": 9550,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "168a60467e3651dfdfe9855747f38257d5889bfcce6ec8661d9a378762a362dd"
       },
       {
         "file": "crates/fair-bioheaders-tools-bundles/data/schemas/fhr-2.1.json",
         "sha256": "694ab5afaf8c3743eacf9e2aacb5551f7cbe37073b6f4afc3ae4a65b47f9d4df",
         "bytes": 10295,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "694ab5afaf8c3743eacf9e2aacb5551f7cbe37073b6f4afc3ae4a65b47f9d4df"
       },
       {
         "file": "crates/fair-bioheaders-tools-bundles/data/schemas/fht-1.0.json",
         "sha256": "082b0790b7878940c4496c97d7485e32c65de8ba75ecc080e53f04fb44251a43",
         "bytes": 35089,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "082b0790b7878940c4496c97d7485e32c65de8ba75ecc080e53f04fb44251a43"
       },
       {
         "file": "crates/fair-bioheaders-tools-bundles/data/schemas/fht-draft.json",
         "sha256": "b62c4e227042e162b43d2c461cfe6c3ece3806636ca88a4cf9b0b2f902fb1fc3",
         "bytes": 35293,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "b62c4e227042e162b43d2c461cfe6c3ece3806636ca88a4cf9b0b2f902fb1fc3"
       },
       {
         "file": "crates/fair-bioheaders-tools-bundles/src/lib.rs",
         "sha256": "63150970c4ba04bb20dec708475cf0338332e77abfb1a922f1e2d5b8958eddc5",
         "bytes": 3566,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "63150970c4ba04bb20dec708475cf0338332e77abfb1a922f1e2d5b8958eddc5"
       },
       {
         "file": "crates/fair-bioheaders-tools-bundles/tools/refresh_bundle.py",
         "sha256": "95a233c0db95f8ea48a74c8aaf04d27ae4ccc482a7ecaa7aee3ae649099a1b00",
         "bytes": 3841,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "95a233c0db95f8ea48a74c8aaf04d27ae4ccc482a7ecaa7aee3ae649099a1b00"
       },
       {
         "file": "crates/fair-bioheaders-tools/Cargo.toml",
         "sha256": "7b421f9f336f0b8ca82d6c3e5e5cd9d5c13d93b0bd6d3f497ad276fd85d9a692",
         "bytes": 1639,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "7b421f9f336f0b8ca82d6c3e5e5cd9d5c13d93b0bd6d3f497ad276fd85d9a692"
       },
       {
         "file": "crates/fair-bioheaders-tools/diagnostics.snapshot.json",
         "sha256": "a874f75e8fd3a942f6947143be034abb6fead20b4b554811b71e9201c5606f14",
         "bytes": 7704,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "a874f75e8fd3a942f6947143be034abb6fead20b4b554811b71e9201c5606f14"
       },
       {
         "file": "crates/fair-bioheaders-tools/examples/throughput.rs",
         "sha256": "6cfb74b926dc1504ae3a687c2ee3ed9092717752ab47b33662d028d4fdba8c7c",
         "bytes": 1852,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "6cfb74b926dc1504ae3a687c2ee3ed9092717752ab47b33662d028d4fdba8c7c"
       },
       {
         "file": "crates/fair-bioheaders-tools/licenses/CPYTHON-3.13.16-LICENSE.txt",
         "sha256": "78b12c3a81360b357002334f0e70ea0e92eebf7a9b358805c03c48484945f3bb",
         "bytes": 13809,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "78b12c3a81360b357002334f0e70ea0e92eebf7a9b358805c03c48484945f3bb"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/checksum.rs",
         "sha256": "174f4a8aa04de655bf357a04ffae55abd24e3dffb92aa07571b6b586ee806bac",
         "bytes": 12842,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "174f4a8aa04de655bf357a04ffae55abd24e3dffb92aa07571b6b586ee806bac"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/combine.rs",
         "sha256": "74dea09f59a5ebdac681e4f4cd40e3c36338e9ca912dfb3543afea43eaaa7fc8",
         "bytes": 35749,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "74dea09f59a5ebdac681e4f4cd40e3c36338e9ca912dfb3543afea43eaaa7fc8"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/convert.rs",
         "sha256": "9486719ccde34ff318b0b4ab318cb8a74250f522015bed0fe052c91c14d1a70f",
         "bytes": 6620,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "9486719ccde34ff318b0b4ab318cb8a74250f522015bed0fe052c91c14d1a70f"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/diagnostics.rs",
         "sha256": "f94342ec44430c0f0c82d6bef42db6bd3c00a3883563db90c19f580a56478169",
         "bytes": 7350,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "f94342ec44430c0f0c82d6bef42db6bd3c00a3883563db90c19f580a56478169"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/engine.rs",
         "sha256": "faf9f724a715d28f5b02209adc14140a7fdf124d4a9dd7cb2c06667503aabf29",
         "bytes": 58413,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "faf9f724a715d28f5b02209adc14140a7fdf124d4a9dd7cb2c06667503aabf29"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/export.rs",
         "sha256": "18da2e0d3b297d9b830bc1a21ee42acd41d00fa992971c9179710b8d41a6d92c",
         "bytes": 18619,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "18da2e0d3b297d9b830bc1a21ee42acd41d00fa992971c9179710b8d41a6d92c"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/family.rs",
         "sha256": "d5ac7c53f62ede852becc5b9b72332ba83fe085226fe5cc07e82e2326d2b4c92",
         "bytes": 14652,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "d5ac7c53f62ede852becc5b9b72332ba83fe085226fe5cc07e82e2326d2b4c92"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/fhgm.rs",
         "sha256": "7d62fcfa809db7b820e018b75487bf631463307d5d53bc101f7e9aa1a527cd26",
         "bytes": 48700,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "7d62fcfa809db7b820e018b75487bf631463307d5d53bc101f7e9aa1a527cd26"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/framing.rs",
         "sha256": "102f360a3c36c0bf315564a8210bc77d8da0c30b018552e5cce2ee6d6e5d2adc",
         "bytes": 21403,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "102f360a3c36c0bf315564a8210bc77d8da0c30b018552e5cce2ee6d6e5d2adc"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/gzip.rs",
         "sha256": "7154de4c210aafd66044fc9c7247236dbaae41f015e0149baf6373f3eded6c60",
         "bytes": 12339,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "7154de4c210aafd66044fc9c7247236dbaae41f015e0149baf6373f3eded6c60"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/header_report.rs",
         "sha256": "a5fe56cc59ca699a86c26d66537123360cf6398d2e18d78f6c4195a669c09cad",
         "bytes": 46073,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "a5fe56cc59ca699a86c26d66537123360cf6398d2e18d78f6c4195a669c09cad"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/html_entities.rs",
         "sha256": "4045d6d7eca9bbfe5850c2a1b369ef54aff25518d7065934b24deba98b99e92a",
         "bytes": 70279,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "4045d6d7eca9bbfe5850c2a1b369ef54aff25518d7065934b24deba98b99e92a"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/json.rs",
         "sha256": "3fe1b223d417410c1fb6f7c378dabe1682352f061d7db832043130f28e52123d",
         "bytes": 18141,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "3fe1b223d417410c1fb6f7c378dabe1682352f061d7db832043130f28e52123d"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/jsonld.rs",
         "sha256": "4c4c4c8f4b61ece6e86cdc5a9db0db592c008b2086704395b517022083e222f5",
         "bytes": 5975,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "4c4c4c8f4b61ece6e86cdc5a9db0db592c008b2086704395b517022083e222f5"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/lib.rs",
         "sha256": "5c9227dd5f6e50c4fd5f938a1796c5a90829c8637b3366d7ce6acd4344678cfa",
         "bytes": 3799,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "5c9227dd5f6e50c4fd5f938a1796c5a90829c8637b3366d7ce6acd4344678cfa"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/microdata.rs",
         "sha256": "fe51578f22d8424137b8646f4fd11baffbc5dd07139efa89eb6123540dbe72c2",
         "bytes": 80122,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "fe51578f22d8424137b8646f4fd11baffbc5dd07139efa89eb6123540dbe72c2"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/parentlink.rs",
         "sha256": "25accc4e0bb8bcbdf153e55ba6050b0ed54140a85a42450f05e8a70e6c93b9a0",
         "bytes": 34823,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "25accc4e0bb8bcbdf153e55ba6050b0ed54140a85a42450f05e8a70e6c93b9a0"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/pyrepr_table.rs",
         "sha256": "d9093c42dba604acd615b554f60dd0f95b20f1394c2373d427c07c575f989fb4",
         "bytes": 14432,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "d9093c42dba604acd615b554f60dd0f95b20f1394c2373d427c07c575f989fb4"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/report.rs",
         "sha256": "54c4f991612490a65a4249546a203233311a1ac9fed7055fa0b213f3349ae770",
         "bytes": 12221,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "54c4f991612490a65a4249546a203233311a1ac9fed7055fa0b213f3349ae770"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/schema.rs",
         "sha256": "c4a595aa67bbf995744fad416229015f5fe331d73f0f589877fe472197fd24b0",
         "bytes": 55403,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "c4a595aa67bbf995744fad416229015f5fe331d73f0f589877fe472197fd24b0"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/selection.rs",
         "sha256": "63deaac66e52df50a1d636f001d6aa1adb1bbcd1f0a37901657741b58f54d90b",
         "bytes": 22104,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "63deaac66e52df50a1d636f001d6aa1adb1bbcd1f0a37901657741b58f54d90b"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/seqcol.rs",
         "sha256": "dc00c59ed159cd1fcf7bdba4e00d93bbce561e0c1a6ca6ac667a153a0066b7f8",
         "bytes": 19748,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "dc00c59ed159cd1fcf7bdba4e00d93bbce561e0c1a6ca6ac667a153a0066b7f8"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/serialize.rs",
         "sha256": "74b5f8fb7feb0898c6ea2cffbd104d143cfc4dc381dbd6bc19e35c8d853efdc0",
         "bytes": 43495,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "74b5f8fb7feb0898c6ea2cffbd104d143cfc4dc381dbd6bc19e35c8d853efdc0"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/strip.rs",
         "sha256": "77a462482089def934fe32c190f11dae677d6435be6a567d7575317fc214333c",
         "bytes": 33342,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "77a462482089def934fe32c190f11dae677d6435be6a567d7575317fc214333c"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/value.rs",
         "sha256": "fe77561bf8bf797f703ab4ad03fa2903739f7d028f76538ed0080cf5bbff6416",
         "bytes": 14853,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "fe77561bf8bf797f703ab4ad03fa2903739f7d028f76538ed0080cf5bbff6416"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/vitalstats.rs",
         "sha256": "ce4147a155272a475f3f1fa21c56654f4d41b174b117651427520cc2befe02c5",
         "bytes": 16159,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "ce4147a155272a475f3f1fa21c56654f4d41b174b117651427520cc2befe02c5"
       },
       {
         "file": "crates/fair-bioheaders-tools/src/yaml.rs",
         "sha256": "cbcebf46dce9bea02f41caa81201c01dafa3079070991793b39ae5cfd55b2bc9",
         "bytes": 53699,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "cbcebf46dce9bea02f41caa81201c01dafa3079070991793b39ae5cfd55b2bc9"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/combine.rs",
         "sha256": "5aaedf86243c896e2165acef5eb9ac6fef763bb14828a6a26cf8a89519a31416",
         "bytes": 7791,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "5aaedf86243c896e2165acef5eb9ac6fef763bb14828a6a26cf8a89519a31416"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/combine_parity.rs",
         "sha256": "01afd03c994037437f9d617281028e9cb4a65baf717a44df6b44b52040334c22",
         "bytes": 17342,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "01afd03c994037437f9d617281028e9cb4a65baf717a44df6b44b52040334c22"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/conformance.rs",
         "sha256": "50c6ef000588f82951bdf2619a5b9f8d3f7729ea361c3babc89a068a2959038c",
         "bytes": 6287,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "50c6ef000588f82951bdf2619a5b9f8d3f7729ea361c3babc89a068a2959038c"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/convert.rs",
         "sha256": "502ce59c3fd79c8222c2838ebb4d6b251e85c8a405549f57f0bd11d99c250b87",
         "bytes": 2909,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "502ce59c3fd79c8222c2838ebb4d6b251e85c8a405549f57f0bd11d99c250b87"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/convert_parity.rs",
         "sha256": "160c481e8fe2e8a31f5871f0e8921dfb37ee6feb9bef2835f2ee153f05933bd7",
         "bytes": 13255,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "160c481e8fe2e8a31f5871f0e8921dfb37ee6feb9bef2835f2ee153f05933bd7"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/corpus/c3-parentlink-golden.json",
         "sha256": "7b2a49ded5eb0fda467bda972befdc457f082e30523e57bd658ba7ab838866d0",
         "bytes": 103950,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "7b2a49ded5eb0fda467bda972befdc457f082e30523e57bd658ba7ab838866d0"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/corpus/combine-parity.json",
         "sha256": "0e97a750e894f991053e5676921c1a0cbf84d71f426646c51270a6a330442f8a",
         "bytes": 642331,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "0e97a750e894f991053e5676921c1a0cbf84d71f426646c51270a6a330442f8a"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/corpus/convert-parity.json",
         "sha256": "8bd196366799d78efc1b86e2e1018be6a384f32a355eab07c9b43504ca8ab6c5",
         "bytes": 1122169,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "8bd196366799d78efc1b86e2e1018be6a384f32a355eab07c9b43504ca8ab6c5"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/corpus/entity_parity.jsonl",
         "sha256": "a00e7f353e79275cddf2dad8ca16e9b8b749dabb4dca94f7d1893c8db7ae2c7c",
         "bytes": 473619,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "a00e7f353e79275cddf2dad8ca16e9b8b749dabb4dca94f7d1893c8db7ae2c7c"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/corpus/fhgm-parity.json",
         "sha256": "dd8bc03370b64a588941b3f2fe30d3c9c7332eedd7222e9a65043cfc50f64792",
         "bytes": 2464935,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "dd8bc03370b64a588941b3f2fe30d3c9c7332eedd7222e9a65043cfc50f64792"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/corpus/genome-reference-parity.json",
         "sha256": "4e066069961d2d02a46641fbdaf7f334f4710ce0889fbf5354917ad32369096e",
         "bytes": 327880,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "4e066069961d2d02a46641fbdaf7f334f4710ce0889fbf5354917ad32369096e"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/corpus/gff3-header-report-parity.json",
         "sha256": "25a284b89f6449fdbcfc0f4704a7fca9fd96e2e6e61281d9bd2da3ab2e146c02",
         "bytes": 1994585,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "25a284b89f6449fdbcfc0f4704a7fca9fd96e2e6e61281d9bd2da3ab2e146c02"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/corpus/microdata-parity.json",
         "sha256": "6a7f6922ec644624a413e1a272189f52c2f7a4dfd5024076c2c446c0c002f92b",
         "bytes": 9833,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "6a7f6922ec644624a413e1a272189f52c2f7a4dfd5024076c2c446c0c002f92b"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/corpus/mod.rs",
         "sha256": "f773515a5c22583ff5d835be9ca4631d5574b8602bf3e8fbd5b753e33fc677d8",
         "bytes": 12726,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "f773515a5c22583ff5d835be9ca4631d5574b8602bf3e8fbd5b753e33fc677d8"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/corpus/seqcol-parity.json",
         "sha256": "7b05088e8f9d3e099b6f3cb6fee4c42fe0346256303837c74af213c3d4d887bc",
         "bytes": 624573,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "7b05088e8f9d3e099b6f3cb6fee4c42fe0346256303837c74af213c3d4d887bc"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/corpus/serializer-parity.json",
         "sha256": "7c452bd603572eced054094e49148979498d3d8d5dc4a00f468f62bbe85d264a",
         "bytes": 670627,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "7c452bd603572eced054094e49148979498d3d8d5dc4a00f468f62bbe85d264a"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/corpus/strip-parity.json",
         "sha256": "91c69eb3ed264dc9ac05f95b9842583feee98d4bb2574e0ad6a0390c90c8f442",
         "bytes": 165373,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "91c69eb3ed264dc9ac05f95b9842583feee98d4bb2574e0ad6a0390c90c8f442"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/corpus/vitalstats-parity.json",
         "sha256": "3f324862a37cc4a02fcb71cb29993f4f86b29cc21deaaee374f7703b962a4033",
         "bytes": 759986,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "3f324862a37cc4a02fcb71cb29993f4f86b29cc21deaaee374f7703b962a4033"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/corpus/w2-abi-projection.json",
         "sha256": "ad87a4b9b37e5dc94ae83c33df0f3fe4ac4add62fa52236c8371320d0057c2b0",
         "bytes": 359280,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "ad87a4b9b37e5dc94ae83c33df0f3fe4ac4add62fa52236c8371320d0057c2b0"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/diagnostics_registry.rs",
         "sha256": "1cc8a0b06a34ac179b881c8a16fad54639a841ae879cc5b43cd8a09fd1c6afc1",
         "bytes": 3031,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "1cc8a0b06a34ac179b881c8a16fad54639a841ae879cc5b43cd8a09fd1c6afc1"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/fhgm_parity.rs",
         "sha256": "c1d11d623c078994a2b17d39f494a349d734fd63ea4a1432cf7c5f74ec1c98c8",
         "bytes": 31964,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "c1d11d623c078994a2b17d39f494a349d734fd63ea4a1432cf7c5f74ec1c98c8"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/fhgm_registry.rs",
         "sha256": "63c31573c33477aa00c2cd10466e0560f4aa5045ca8fbd68c3a91ed725eed8b1",
         "bytes": 4088,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "63c31573c33477aa00c2cd10466e0560f4aa5045ca8fbd68c3a91ed725eed8b1"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/fht_lane.rs",
         "sha256": "30a6b8d3fdabd06d4dc1e16325c7b7f7fc1fbf4810cc5188bff543cd2059a3b2",
         "bytes": 37093,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "30a6b8d3fdabd06d4dc1e16325c7b7f7fc1fbf4810cc5188bff543cd2059a3b2"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/genome_reference_parity.rs",
         "sha256": "36bd80f0e8596b3463c938151b94de171789589df48026b409165d57038de26b",
         "bytes": 12006,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "36bd80f0e8596b3463c938151b94de171789589df48026b409165d57038de26b"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/guards.rs",
         "sha256": "330891202536ee5bebb7211b59f483782716fd30386869fc96164c12f7334632",
         "bytes": 3013,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "330891202536ee5bebb7211b59f483782716fd30386869fc96164c12f7334632"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/header_report_parity.rs",
         "sha256": "13f8551d18ebf896aae09d640cb6dabf9b4447645cde958a1a68acb2ad0f5278",
         "bytes": 20931,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "13f8551d18ebf896aae09d640cb6dabf9b4447645cde958a1a68acb2ad0f5278"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/microdata_export_lane.rs",
         "sha256": "95101f5f9d698805e7b4236bd32f2e820fb1f945f051546a8dbc54e44dac9033",
         "bytes": 38747,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "95101f5f9d698805e7b4236bd32f2e820fb1f945f051546a8dbc54e44dac9033"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/microdata_fixes_lane.rs",
         "sha256": "56db61183ada0fab2345bd3190fc31421faaa96fb372076e7448edab44350cbb",
         "bytes": 15684,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "56db61183ada0fab2345bd3190fc31421faaa96fb372076e7448edab44350cbb"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/microdata_lane.rs",
         "sha256": "dccffa229724e8c7834f954eccb6ef60f644c19102fb12b530a621db8e9d4b7a",
         "bytes": 42139,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "dccffa229724e8c7834f954eccb6ef60f644c19102fb12b530a621db8e9d4b7a"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/reader_policy.rs",
         "sha256": "6abae63cd28683c3688a7190ef377dc5275046055a1a6f924fb4cd1a6903e35c",
         "bytes": 3136,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "6abae63cd28683c3688a7190ef377dc5275046055a1a6f924fb4cd1a6903e35c"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/robustness.rs",
         "sha256": "bd855ac20157b99c5a3871238c439b04436fcc37b4c2083777162c8f6ab2ac25",
         "bytes": 4264,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "bd855ac20157b99c5a3871238c439b04436fcc37b4c2083777162c8f6ab2ac25"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/seqcol_parity.rs",
         "sha256": "f7d15b8b7355d082c30e2f6d02409bdba5e6d294648e3036a256cc6eaf99c7f5",
         "bytes": 28560,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "f7d15b8b7355d082c30e2f6d02409bdba5e6d294648e3036a256cc6eaf99c7f5"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/serializer_parity.rs",
         "sha256": "62730103c5fbf8806be0909307a3683dacf42bd9f78fc30bb43cd63f6c69fac3",
         "bytes": 3733,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "62730103c5fbf8806be0909307a3683dacf42bd9f78fc30bb43cd63f6c69fac3"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/strip_parity.rs",
         "sha256": "d6d136b273361188bf51e025bfefdb91dc9f347267501e41f9ce40d56c6678ea",
         "bytes": 12915,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "d6d136b273361188bf51e025bfefdb91dc9f347267501e41f9ce40d56c6678ea"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/targeted.rs",
         "sha256": "850ffd2ef7cf20cfdbc19468886c69297bebcad377f7260489fb4b12c18049e0",
         "bytes": 35361,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "850ffd2ef7cf20cfdbc19468886c69297bebcad377f7260489fb4b12c18049e0"
       },
       {
         "file": "crates/fair-bioheaders-tools/tests/vitalstats_parity.rs",
         "sha256": "1af2f6d2cee795677665c5bac02b470d25dedcaaf49ced587b38c04737e72457",
         "bytes": 14037,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "1af2f6d2cee795677665c5bac02b470d25dedcaaf49ced587b38c04737e72457"
       },
       {
         "file": "crates/fair-bioheaders-tools/tools/gen_entity_corpus.py",
         "sha256": "c40e86a25331fb102fba12e00b4517d68af8ef55ee12e239f605186e6a025cdb",
         "bytes": 5384,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "c40e86a25331fb102fba12e00b4517d68af8ef55ee12e239f605186e6a025cdb"
       },
       {
         "file": "crates/fair-bioheaders-tools/tools/gen_html_entities.py",
         "sha256": "0b55c37e479102266bfb4fd6f39195bd931c5d785eea99da59176a44cfdd1e0d",
         "bytes": 5667,
-        "origin": "tag-identical"
+        "origin": "tag-identical",
+        "tag_sha256": "0b55c37e479102266bfb4fd6f39195bd931c5d785eea99da59176a44cfdd1e0d"
       }
     ],
     "manifest_files": 92,
     "narrowing": {
-      "files_changed": [
-        "Cargo.toml"
-      ],
+      "files_changed": "Cargo.toml",
       "description": "workspace members/default-members narrowed to the two vendored crates; all other bytes tag-identical"
-    }
+    },
+    "engine_tree_sha256_sorted_paths": "cba822bf3428c40615f00f15f5fd3876deda73d8e95ca6e227734a78dc21246c",
+    "tree_digest_recipe": "SHA-256 of sorted UTF-8 '<sha256>  <relative path>\\n' rows, including final newline"
   },
   "registry": {
     "vendor_archive": "vendor.tar.xz",

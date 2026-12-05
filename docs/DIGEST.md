@@ -139,3 +139,23 @@ in **both** directions. This package therefore:
   every run, so the regression test fails if the engines ever converge or drift.
 
 `format` is asserted, as `docs/SCHEMA-VERSIONS.md` requires of a conforming validator.
+
+
+### Review-fix verification boundaries
+
+The complete engine manifest is checked by the packaged test helper, not a
+`tools/` file absent from source tarballs. It enforces exact sorted file sets,
+counts, per-file size/digest, the aggregate manifest digest and the sole named
+workspace-narrowing exception. The recorder verifies every snapshot file against
+the immutable engine commit before it can update this manifest.
+
+The mutation control first verifies a complete copy, then changes `value.rs`
+and requires its digest-specific error with no missing-file errors. Extra files
+and fractional/mismatched manifest counts are rejected separately. Historical
+packaging receipts remain unchanged.
+
+Windows configuration is target-checked (GNU host or an installed GNU target),
+and links the selected archive before its native import libraries. Configuration
+controls are not a native Windows/Rtools installation test: that platform still
+requires its own qualification under #29. The detected Cargo executable is the
+one recorded in the generated Makevars file.

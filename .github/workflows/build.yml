@@ -103,6 +103,9 @@ jobs:
           set -e
           Rscript tools/draft_pin_freshness.R --self-test
 
+      - name: Check Windows target-selection controls (mocked, not Windows qualification)
+        run: Rscript tools/selftest_windows_config.R
+
       - name: Install
         run: |
           R CMD build .

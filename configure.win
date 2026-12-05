@@ -20,11 +20,11 @@ RV="$("$RUSTC_FOUND" -vV | sed -n 's/^release: 1\.\([0-9][0-9]*\).*/\1/p')"
 HOST="$("$RUSTC_FOUND" -vV | sed -n 's/^host: //p')"
 case "$HOST" in
   x86_64-pc-windows-gnu)
-    # Rtools-native GNU toolchain: default build directory, no --target flag.
-    RUST_TRIPLE_SUB=""
-    RUST_TARGET_FLAG=""
+    # Pin even a GNU host explicitly: CARGO_BUILD_TARGET must not override it.
+    RUST_TRIPLE_SUB="x86_64-pc-windows-gnu/"
+    RUST_TARGET_FLAG="--target x86_64-pc-windows-gnu"
     ;;
-  *-msvc|*-pc-windows-msvc)
+  x86_64-pc-windows-msvc)
     # An MSVC-host rustc can still emit the GNU artefact R links against, but
     # ONLY if the windows-gnu target is actually installed; otherwise refuse
     # at configure time rather than produce an unusable .lib (R #28 review
@@ -53,7 +53,8 @@ esac
 # DLL (kernel/ntdll always; crypto/entropy/registry paths as below).
 RUST_SYS_LIBS="-ladvapi32 -lbcrypt -luserenv -lws2_32 -lkernel32 -lntdll"
 
-sed -e "s|@RUST_TRIPLE_SUB@|${RUST_TRIPLE_SUB}|" \
+sed -e "s|@CARGO@|${CARGO_FOUND}|" \
+    -e "s|@RUST_TRIPLE_SUB@|${RUST_TRIPLE_SUB}|" \
     -e "s|@RUST_TARGET_FLAG@|${RUST_TARGET_FLAG}|" \
     -e "s|@RUST_SYS_LIBS@|${RUST_SYS_LIBS}|" \
     src/Makevars.win.in > src/Makevars.win

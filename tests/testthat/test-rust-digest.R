@@ -112,25 +112,38 @@ test_that("ownership: repeated calls, GC and long vectors stay healthy", {
 test_that("vendored Rust lane is fully audited against its provenance manifest", {
   root <- test_path("..", "..", "src", "rust")
   skip_if_not(dir.exists(root), "src/rust not reachable from this test root")
-  source(test_path("..", "..", "tools", "check_rust_vendoring.R"), local = TRUE)
   # complete recursive verification: exact file set, per-file sha256 + size,
   # the single recorded workspace-narrowing exception, archive + lock digests
   expect_equal(verify_rust_vendoring(root), character())
   prov <- jsonlite::fromJSON(file.path(root, "PROVENANCE-RUST.json"))
   expect_gte(prov$engine$manifest_files, 90)  # the whole engine tree, not samples
-  # tamper control: an unlisted byte in a manifest file must be detected
-  tmp <- file.path(tempdir(), paste0("tamper-", format(Sys.time(), "%OS%3N")))
-  dir.create(file.path(tmp, "engine"), recursive = TRUE, showWarnings = FALSE)
-  file.copy(file.path(root, "PROVENANCE-RUST.json"), tmp)
-  file.copy(file.path(root, "vendor.tar.xz"), tmp)
-  file.copy(file.path(root, "Cargo.lock"), tmp)
+  # Start from a complete, verified snapshot so missing files cannot satisfy
+  # the mutation control. value.rs was absent from the original four-file sample.
+  tmp <- tempfile("rust-provenance-")
+  dir.create(file.path(tmp, "engine"),recursive=TRUE)
+  on.exit(unlink(tmp,recursive=TRUE),add=TRUE)
+  for (f in c("PROVENANCE-RUST.json","vendor.tar.xz","Cargo.lock"))
+    stopifnot(file.copy(file.path(root,f),file.path(tmp,f)))
+  files <- list.files(file.path(root,"engine"),recursive=TRUE,all.files=TRUE)
+  for(f in files) {
+    dir.create(dirname(file.path(tmp,"engine",f)),recursive=TRUE,showWarnings=FALSE)
+    stopifnot(file.copy(file.path(root,"engine",f),file.path(tmp,"engine",f)))
+  }
+  expect_identical(verify_rust_vendoring(tmp),character())
   victim <- "crates/fair-bioheaders-tools/src/value.rs"
-  dir.create(file.path(tmp, "engine", dirname(victim)), recursive = TRUE, showWarnings = FALSE)
-  file.copy(file.path(root, "engine", victim), file.path(tmp, "engine", victim))
-  # every other manifest file is ABSENT in the stub -> set mismatch alone fails;
-  # the explicit digest assertion below is the targeted signal:
-  writeLines(c("tampered"), file.path(tmp, "engine", victim))
+  cat("\n// targeted tamper\n",file=file.path(tmp,"engine",victim),append=TRUE)
   probs <- verify_rust_vendoring(tmp)
-  expect_gt(length(probs), 0)
-  expect_true(any(grepl("manifest files missing", probs)))
+  expect_true(any(grepl(paste0("sha256 differs for ",victim),probs,fixed=TRUE)))
+  expect_false(any(grepl("missing",probs)))
+  stopifnot(file.copy(file.path(root,"engine",victim),file.path(tmp,"engine",victim),overwrite=TRUE))
+  extra <- file.path(tmp,"engine","unexpected.rs")
+  writeLines("extra source",extra)
+  expect_true(any(grepl("NOT in manifest",verify_rust_vendoring(tmp),fixed=TRUE)))
+  unlink(extra)
+  bad <- prov
+  bad$engine$manifest_files <- nrow(bad$engine$manifest)+0.5
+  writeLines(jsonlite::toJSON(bad,auto_unbox=TRUE),file.path(tmp,"PROVENANCE-RUST.json"))
+  expect_true(any(grepl("count",verify_rust_vendoring(tmp))))
+  stopifnot(file.copy(file.path(root,"PROVENANCE-RUST.json"),file.path(tmp,"PROVENANCE-RUST.json"),overwrite=TRUE))
+  expect_identical(verify_rust_vendoring(tmp),character())
 })
