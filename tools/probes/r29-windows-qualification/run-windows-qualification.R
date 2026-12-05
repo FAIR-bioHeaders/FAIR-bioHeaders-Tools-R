@@ -232,8 +232,8 @@ if (length(tarball)) {
 ## ------------------------------------------------- install into isolated lib
 lib <- file.path(tempdir(), "winlib"); dir.create(lib, showWarnings = FALSE)
 inst <- if (length(tarball)) {
-  cap(R_BIN, c("CMD", "install", "--library", lib,
-               "--no-multiarch", "--no-byte-compile", tarball[1]))
+  cap(R_BIN, c("CMD", "INSTALL", "--library", lib,
+               "--no-multiarch", tarball[1]))
 } else {
   list(status = 99L, out = "no source package produced")
 }
