@@ -25,7 +25,7 @@ NULL
 # those objects rather than their names.
 .bh_native <- c(
   "digest", "digest_len", "stream_new", "stream_scan", "stream_update", "stream_value",
-  "selftest"
+  "selftest", "bh_extendr"
 )
 
 # An external pointer cannot be unclassed, so the stream handle keeps it in a list.
@@ -113,9 +113,9 @@ bh_sha512_256 <- function(bytes, encoding = c("raw", "hex", "b64")) {
   # (R/rust.R). The C_digest routine remains registered solely for plain
   # SHA-512 and the incremental streams; the sha512-256 algorithm number is
   # deliberately NOT passed to it anywhere in this package any more.
-  if (identical(encoding, "raw")) return(.Call(.bh_rust$digest_sha512_256_raw, bytes))
-  if (identical(encoding, "hex")) return(.Call(.bh_rust$digest_sha512_256_hex, bytes))
-  .Call(.bh_rust$digest_sha512_256_b64, bytes)
+  if (identical(encoding, "raw")) return(.bh_rust$digest_raw(bytes))
+  if (identical(encoding, "hex")) return(.bh_rust$digest_hex(bytes))
+  .bh_rust$digest_b64(bytes)
 }
 
 #' @rdname bh_sha512_256

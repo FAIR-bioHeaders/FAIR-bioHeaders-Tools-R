@@ -22,17 +22,37 @@
 #include "gz.h"
 
 /*
- * extendr entry points provided by the Rust static library (R #28). On
- * Windows the package DLL exports only R_init_<pkg> plus registered routines,
- * so the wrap__* symbols resolved by R/rust.R via getNativeSymbolInfo must be
- * registered as C-callables here — visible on every platform, and the ONLY
- * way a name lookup can reach them on Windows. Prototypes match extendr 0.9's
- * generated wrappers (one SEXP per argument; the probe takes none).
+ * extendr entry points provided by the Rust static library (R #28). Windows
+ * DLLs export only R_init_<pkg> plus ROUTINES IN THE REGISTRATION TABLE, and
+ * R's name lookup (getNativeSymbolInfo) does not consult the C-callable
+ * registry either, so the only portable plumbing is a registered dispatcher:
+ * bh_extendr(index, bytes) forwards to the matching Rust wrapper by direct
+ * call. It contains NO logic — argument counts are checked by the compiler
+ * here and semantics live entirely in the engine (decision 7's thin adapter;
+ * this file is plumbing, not implementation). If the Rust archive were
+ * missing any wrapper the DLL would not link/load at all on Windows
+ * (undefined symbol at load), which is the fail-closed property we want.
  */
 extern SEXP wrap__digest_sha512_256_b64(SEXP);
 extern SEXP wrap__digest_sha512_256_raw(SEXP);
 extern SEXP wrap__digest_sha512_256_hex(SEXP);
 extern SEXP wrap__backend_probe(void);
+
+/* .Call(bh_extendr, index, bytes) */
+SEXP bh_extendr(SEXP which, SEXP bytes) {
+  int w;
+  if (!isInteger(which) || XLENGTH(which) != 1 || INTEGER(which)[0] == NA_INTEGER)
+    error("`which` must be a single integer routine index");
+  w = INTEGER(which)[0];
+  switch (w) {
+    case 0: return wrap__digest_sha512_256_b64(bytes);
+    case 1: return wrap__digest_sha512_256_raw(bytes);
+    case 2: return wrap__digest_sha512_256_hex(bytes);
+    case 3: return wrap__backend_probe();
+    default: error("unknown extendr routine index %d", w);
+  }
+  return R_NilValue; /* not reached */
+}
 
 #include "scan.h"
 #include "sha512.h"
@@ -326,27 +346,15 @@ static const R_CallMethodDef bh_calls[] = {
     {"gz_open", (DL_FUNC)&bh_gz_open, 1},
     {"gz_read", (DL_FUNC)&bh_gz_read, 2},
     {"gz_close", (DL_FUNC)&bh_gz_close, 1},
-    {NULL, NULL, 0}};
+    {"bh_extendr", (DL_FUNC)&bh_extendr, 2},
+    {NULL, NULL, 0}
+};
 
 void R_init_FAIRbioHeadersTools(DllInfo *dll) {
   R_registerRoutines(dll, NULL, bh_calls, NULL, NULL);
-  /* R #28/#29: name-lookup for the Rust lane, portable to Windows where the
-   * dynamic symbol table of the DLL is restricted. */
-  R_RegisterCCallable("FAIRbioHeadersTools", "wrap__digest_sha512_256_b64",
-                      (DL_FUNC) &wrap__digest_sha512_256_b64);
-  R_RegisterCCallable("FAIRbioHeadersTools", "wrap__digest_sha512_256_raw",
-                      (DL_FUNC) &wrap__digest_sha512_256_raw);
-  R_RegisterCCallable("FAIRbioHeadersTools", "wrap__digest_sha512_256_hex",
-                      (DL_FUNC) &wrap__digest_sha512_256_hex);
-  R_RegisterCCallable("FAIRbioHeadersTools", "wrap__backend_probe",
-                      (DL_FUNC) &wrap__backend_probe);
-  /* Dynamic lookup is enabled ONLY so the extendr lane's exported `wrap__*`
-   * entry points (R #28, linked from the Rust static library, which cannot
-   * join this compiled translation unit's registration table) are resolvable
-   * via getNativeSymbolInfo at load. R_forceSymbols(TRUE) below still refuses
-   * every .Call/.External made by NAME — registered or not — so this does not
-   * loosen the package's own call discipline; all wrap__ use sites pass
-   * pre-resolved symbol objects (R/rust.R), which R CMD check verifies. */
-  R_useDynamicSymbols(dll, TRUE);
+  /* Strict: everything reachable is in the registration table above,
+   * including the Rust-lane dispatcher (bh_extendr). No name-based .Call,
+   * no dynamic lookup. */
+  R_useDynamicSymbols(dll, FALSE);
   R_forceSymbols(dll, TRUE);
 }

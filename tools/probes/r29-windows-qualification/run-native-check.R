@@ -47,11 +47,13 @@ if (CHECK == "registration") {
               "stream_update", "stream_value", "selftest")
   ns <- asNamespace("FAIRbioHeadersTools")
   c_ok <- all(vapply(paste0("C_", need_c), function(s) !is.null(get0(s, envir = ns)), TRUE))
-  w_ok <- all(vapply(c("wrap__digest_sha512_256_b64", "wrap__digest_sha512_256_raw",
-                       "wrap__digest_sha512_256_hex", "wrap__backend_probe"),
-                     function(s) inherits(try(getNativeSymbolInfo(s, PACKAGE = dll), silent = TRUE),
-                                          "NativeSymbolInfo"), TRUE))
-  stopifnot(c_ok, w_ok)
+  # Rust lane reachable through the registered dispatcher (the only lookup
+  # channel that exists identically on Windows): C_bh_extendr present AND a
+  # live probe roundtrip returns the engine constant.
+  disp_ok <- !is.null(get0("C_bh_extendr", envir = ns))
+  be <- FAIRbioHeadersTools:::bh_digest_backend()
+  stopifnot(c_ok, disp_ok,
+            be$probe_b64 == "Nb20OjIsPjYdc/VybIo3Uv6BQ0KZsg23Q75LkRPoVaQ=")
   cat("REGISTRATION-OK\n")
 }
 

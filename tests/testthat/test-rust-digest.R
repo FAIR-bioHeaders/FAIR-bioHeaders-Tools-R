@@ -85,11 +85,12 @@ test_that("malformed inputs keep the existing error conditions (API preserved)",
   expect_error(bh_sha512_256(as.raw(65), encoding = "base32"), "should be one of")
   expect_error(bh_sha512_256(as.raw(65), encoding = c("hex", "b64")), "arg")
   expect_identical(nchar(bh_sha512_256(as.raw(c(65, 66)), encoding = "b64")), 44L)
-  # Calling the extendr routine directly with a non-raw value must surface a
-  # native error CONDITION (structured Rust Err/conversion failure), not a value.
-  sym <- get(".bh_rust", envir = asNamespace("FAIRbioHeadersTools"))$digest_sha512_256_b64
-  expect_error(.Call(sym, "abc"))
-  expect_error(.Call(sym, 42L))
+  # Driving the dispatcher with a non-raw payload must surface a native Rust
+  # conversion error CONDITION (structured error, not a value) through the
+  # extendr boundary.
+  disp <- get("C_bh_extendr", envir = asNamespace("FAIRbioHeadersTools"))
+  expect_error(.Call(disp, 0L, "abc"))
+  expect_error(.Call(disp, 0L, 42L))
 })
 
 test_that("ownership: repeated calls, GC and long vectors stay healthy", {
