@@ -296,10 +296,14 @@ evaluate_summary <- function(tests, required) {
        missing_required = missing_required, unexpected_names = unexpected_names,
        counts_ok = counts_ok, has_duplicates = dup)
 }
-neg_cases <- Filter(function(t) !identical(t$name, "install_isolated_library_exit0"), receipt$tests)
+control_cases <- lapply(REQUIRED, function(name) list(name = name, ok = TRUE))
+positive <- evaluate_summary(control_cases, REQUIRED)
+neg_cases <- Filter(function(t) !identical(t$name, "install_isolated_library_exit0"), control_cases)
 neg <- evaluate_summary(neg_cases, REQUIRED)
-add_test("negative_control_receipt_summary_fail_closed", neg$status == "FAIL",
-         list(control = "required case removed from the case list must force FAIL",
+add_test("negative_control_receipt_summary_fail_closed",
+         identical(positive$status, "PASS") && identical(neg$status, "FAIL") &&
+           identical(neg$missing_required, "install_isolated_library_exit0"),
+         list(control = "complete set passes; removing the install case forces FAIL",
               control_status = neg$status, missing = paste(neg$missing_required, collapse = ",")))
 
 summary <- evaluate_summary(receipt$tests, REQUIRED)
