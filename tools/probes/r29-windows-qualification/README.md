@@ -1,0 +1,38 @@
+# r29 native Windows qualification probe (Tools-R #29)
+
+**Purpose.** Produce the first REAL Windows/Rtools receipt for the packaged
+Rust lane introduced by R #44 (merged at `2f29d94`). Executed only by
+`.github/workflows/r29-windows-qualification.yml` on a GitHub-hosted
+`windows-latest` runner; `receipt-windows.json` here is the committed output
+of a specific run (identity fields inside bind it to that head/toolchain).
+
+**What it proves (closed required-case set, #43 accounting discipline):**
+native Windows environment + toolchain identities recorded; the complete
+vendored engine manifest/Cargo.lock/vendor archive verified from the real
+tree; the exact source package built and hashed; the built source archive
+contains the packaged Rust lane (vendor archive, provenance, lock, packaged
+helper) and correctly excludes `tools/`; install into an ISOLATED library
+directory succeeds; `configure.win` selected the Rtools-compatible
+`x86_64-pc-windows-gnu` target; the EXISTING R-native acceptance checks run
+against the installed package from outside the source tree — the seven
+externally anchored SHA-512/256 vectors (identical constants as
+`tests/testthat/test-rust-digest.R`, sourced from `openssl`/CPython
+`hashlib`), the rule-R4 base64 shape, the extendr backend probe constant,
+complete routine registration (C core + all `wrap__*`), clean load→unload→
+reload, and the missing-artifact refusal (DLL renamed away ⇒ load fails,
+no silent fallback); plus the negative control that removing any required
+case forces the receipt status to FAIL.
+
+**What it does NOT prove.** The full #28 semantic/conformance suite (Linux/
+macOS CI owns that), network-denied installation on Windows (the Linux
+netns lane owns that mechanism), CRAN readiness (R #31), G1, Tool Shed/
+registry matters, or any dependency retirement. `tools/selftest_windows_
+config.R` is the earlier MOCKED configuration control — a different
+artifact; this probe supersedes it for packaging evidence but neither
+claims the other's ground.
+
+**Known residual gap:** GitHub's `windows-latest` image is the only Windows
+runner available to agents here; it is a native (non-emulated) AMD64
+environment with the standard R + Rtools44 + rustup stack. If a specific
+Rtool version or machine-class qualification beyond that image is required,
+that names a concrete runner ask for David.

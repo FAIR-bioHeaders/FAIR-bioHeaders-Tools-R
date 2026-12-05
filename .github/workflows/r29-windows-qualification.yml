@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: MPL-2.0
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# r29 NATIVE WINDOWS qualification (Tools-R #29 packaging lane). Executes the
+# real Windows/Rtools receipt probe on a GitHub-hosted windows runner: exact
+# source package build, vendored engine source + lock verification,
+# configure.win GNU-target selection, isolated-library install, and the
+# EXISTING R-native acceptance checks (SHA-512/256 external vectors,
+# registration, load/unload, missing-artifact refusal). Distinct from the
+# mocked tools/selftest_windows_config.R controls; full #28 semantics, CRAN
+# (R #31) and G1 remain separate and untouched. Receipt accounting follows the
+# #43 closed-case-set discipline.
+
+name: R29 native Windows qualification
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-qualification:
+    name: Native Windows/Rtools receipt (windows-latest)
+    runs-on: windows-latest
+    env:
+      RUSTUP_TOOLCHAIN: "1.85.0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Record native Windows execution environment
+        shell: pwsh
+        run: |
+          "OS: $((Get-CimInstance Win32_OperatingSystem).Caption)"
+          "Build: $((Get-CimInstance Win32_OperatingSystem).BuildNumber)"
+          "Arch: $env:PROCESSOR_ARCHITECTURE"
+          uname -a || true
+          rustc -vV
+          cargo -V
+          rustup target list --installed
+
+      - uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
+        with:
+          needs: check
+          extra-packages: any::jsonlite, any::digest
+
+      - name: Install Rust 1.85.0 with the Rtools-compatible GNU target
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: "1.85.0"
+          targets: x86_64-pc-windows-gnu
+
+      - name: Run the native Windows qualification probe
+        run: Rscript tools/probes/r29-windows-qualification/run-windows-qualification.R
+
+      - name: Show receipt summary
+        if: always()
+        shell: pwsh
+        run: |
+          $p = "tools/probes/r29-windows-qualification/receipt-windows.json"
+          if (Test-Path $p) { (Get-Content $p -Raw | ConvertFrom-Json).summary | ConvertTo-Json -Depth 4 }
+          else { "NO RECEIPT PRODUCED" }
+
+      - uses: actions/upload-artifact@330a09c3b2058a1bfa585773c7376361ab6a39d6 # v5
+        if: always()
+        with:
+          name: r29-windows-qualification-receipt
+          path: tools/probes/r29-windows-qualification/receipt-windows.json
+          if-no-files-found: error
