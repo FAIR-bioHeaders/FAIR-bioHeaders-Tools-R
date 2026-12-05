@@ -75,7 +75,7 @@ jobs:
           if (Test-Path $p) { (Get-Content $p -Raw | ConvertFrom-Json).summary | ConvertTo-Json -Depth 4 }
           else { "NO RECEIPT PRODUCED" }
 
-      - uses: actions/upload-artifact@330a09c3b2058a1bfa585773c7376361ab6a39d6 # v5
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: r29-windows-qualification-receipt
