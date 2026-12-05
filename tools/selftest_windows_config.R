@@ -31,7 +31,7 @@ for (case in cases) {
       any(grepl(paste0("RUST_CARGO = ",file.path(tmp,"bin/customcargo")),m,fixed=TRUE)),
       any(grepl("--target x86_64-pc-windows-gnu",m,fixed=TRUE)),
       any(grepl("rust/target/x86_64-pc-windows-gnu/release/libfbh_r_digest.a",m,fixed=TRUE)),
-      any(grepl("-Wl,--no-whole-archive -ladvapi32",m,fixed=TRUE)))
+      any(grepl("-Wl,--no-whole-archive -Wl,--allow-multiple-definition -ladvapi32",m,fixed=TRUE)))
   } else stopifnot(!file.exists(out))
   unlink(tmp,recursive=TRUE)
 }

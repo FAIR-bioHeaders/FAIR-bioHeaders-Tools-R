@@ -51,7 +51,18 @@ esac
 
 # Import libraries Rust's std references when statically linked into a Windows
 # DLL (kernel/ntdll always; crypto/entropy/registry paths as below).
-RUST_SYS_LIBS="-ladvapi32 -lbcrypt -luserenv -lws2_32 -lkernel32 -lntdll"
+#
+# --allow-multiple-definition: MEASURED native-runner finding (run
+# 47525237871): rustup's x86_64-pc-windows-gnu std bundles an advapi32 import
+# stub defining __imp_ProcessPrng, while Rtools45's mingw-w64 libadvapi32.a
+# defines the same import slot as __imp_RtlGenRandom. ProcessPrng and
+# RtlGenRandom are the SAME advapi32 export under two names (documented
+# alias), so the duplicate thunks are semantically identical; without the
+# flag the final DLL link aborts ("multiple definition of __imp_ProcessPrng,
+# no DLL was created"). Scoped to this package's link line only; the probe's
+# externally anchored vectors then prove entropy-dependent paths still
+# produce FIPS-correct digests on the resulting DLL.
+RUST_SYS_LIBS="-Wl,--allow-multiple-definition -ladvapi32 -lbcrypt -luserenv -lws2_32 -lkernel32 -lntdll"
 
 sed -e "s|@CARGO@|${CARGO_FOUND}|" \
     -e "s|@RUST_TRIPLE_SUB@|${RUST_TRIPLE_SUB}|" \

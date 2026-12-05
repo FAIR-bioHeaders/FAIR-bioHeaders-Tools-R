@@ -25,7 +25,7 @@ NULL
 # those objects rather than their names.
 .bh_native <- c(
   "digest", "digest_len", "stream_new", "stream_scan", "stream_update", "stream_value",
-  "selftest"
+  "selftest", "gz_open", "gz_read", "gz_close", "bh_extendr"
 )
 
 # An external pointer cannot be unclassed, so the stream handle keeps it in a list.
@@ -53,6 +53,21 @@ NULL
 # existence of those objects is verified in .onLoad; a build that is missing one
 # refuses to load rather than failing later inside a hash.
 
+.bh_require_native_registration <- function(registered, namespace) {
+  for (nm in .bh_native) {
+    if (!nm %in% names(registered) || is.null(get0(paste0("C_", nm), envir = namespace, inherits = FALSE))) {
+      stop(
+        "The compiled native routine C_", nm, " of this package is not registered in ",
+        "this build. Reinstall the package from source (it needs a C compiler). Do not ",
+        "work around this by substituting another hash function: a different algorithm ",
+        "yields a plausible checksum that is wrong for every file (docs/FORMAT.md R4).",
+        call. = FALSE
+      )
+    }
+  }
+  invisible(TRUE)
+}
+
 .onLoad <- function(libname, pkgname) {
   dll <- getLoadedDLLs()[[pkgname]]
   if (is.null(dll)) {
@@ -62,17 +77,7 @@ NULL
       call. = FALSE
     )
   }
-  for (nm in .bh_native) {
-    if (is.null(get0(paste0("C_", nm), envir = asNamespace(pkgname), inherits = FALSE))) {
-      stop(
-        "The compiled digest routine C_", nm, " of this package is not registered in ",
-        "this build. Reinstall the package from source (it needs a C compiler). Do not ",
-        "work around this by substituting another hash function: a different algorithm ",
-        "yields a plausible checksum that is wrong for every file (docs/FORMAT.md R4).",
-        call. = FALSE
-      )
-    }
-  }
+  .bh_require_native_registration(getDLLRegisteredRoutines(dll)$.Call, asNamespace(pkgname))
   code <- .Call(C_selftest)
   if (!identical(as.integer(code), 0L)) {
     stop(
@@ -113,9 +118,9 @@ bh_sha512_256 <- function(bytes, encoding = c("raw", "hex", "b64")) {
   # (R/rust.R). The C_digest routine remains registered solely for plain
   # SHA-512 and the incremental streams; the sha512-256 algorithm number is
   # deliberately NOT passed to it anywhere in this package any more.
-  if (identical(encoding, "raw")) return(.Call(.bh_rust$digest_sha512_256_raw, bytes))
-  if (identical(encoding, "hex")) return(.Call(.bh_rust$digest_sha512_256_hex, bytes))
-  .Call(.bh_rust$digest_sha512_256_b64, bytes)
+  if (identical(encoding, "raw")) return(.bh_rust$digest_raw(bytes))
+  if (identical(encoding, "hex")) return(.bh_rust$digest_hex(bytes))
+  .bh_rust$digest_b64(bytes)
 }
 
 #' @rdname bh_sha512_256

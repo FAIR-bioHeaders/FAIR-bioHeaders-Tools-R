@@ -1,0 +1,115 @@
+{
+  "kind": "r29-windows-native-qualification",
+  "issue": "FAIR-bioHeaders/FAIR-bioHeaders-Tools-R#29",
+  "base": {
+    "repository": "FAIR-bioHeaders/FAIR-bioHeaders-Tools-R",
+    "start_ref": "2f29d94 (merged R #44) or its descendant; exact HEAD recorded below"
+  },
+  "started_utc": "2026-12-05T15:00:04Z",
+  "tests": [
+    {
+      "name": "environment_native_windows",
+      "ok": true,
+      "sysinfo": "sysname=Windows; release=Server x64; machine=x86-64",
+      "r_version": "R version 4.6.2 (2026-10-29 ucrt)",
+      "r_platform": "x86_64-w64-mingw32",
+      "make": "C:\\rtools45\\usr\\bin\\make.exe",
+      "rtools_home": "",
+      "cmd_ver": "Microsoft Windows [Version 10.0.26100.33828]",
+      "runner": "Windows",
+      "runner_image": "win25-vs2026"
+    },
+    {
+      "name": "toolchain_identities_recorded",
+      "ok": true,
+      "rustc_vV": "rustc 1.85.0 (4d91de4e4 2025-02-17) binary: rustc commit-hash: 4d91de4e48198da2e33413efdcd9cd2cc0c46688 commit-date: 2025-02-17 host: x86_64-pc-windows-msvc release: 1.85.0 LLVM version: 19.1.7",
+      "cargo_v": "cargo 1.85.0 (d73d2caf9 2024-12-31)",
+      "host_triple": "x86_64-pc-windows-msvc",
+      "installed_targets": "x86_64-pc-windows-gnu,x86_64-pc-windows-msvc"
+    },
+    {
+      "name": "vendored_source_manifest_verified",
+      "ok": true,
+      "engine_files": 92,
+      "problems": "none (92-file set, digests, sizes, narrowing exception, archive+lock)"
+    },
+    {
+      "name": "source_package_built",
+      "ok": true,
+      "build_log_tail": ["  'FAIRbioHeadersTools/tests/draft/fhgm/vectors/invalid/record-model-id-trailing-narrow-nbsp.fhgff3.gff3'", "Warning in utils::tar(filepath, pkgname, compression = compression, compression_level = 9L,  :", "  storing paths of more than 100 bytes is not portable:", "  'FAIRbioHeadersTools/tests/draft/fhgm/vectors/invalid/record-software-uri-empty-user-info-and-host.fhgff3.gff3'"],
+      "status": 0,
+      "dir": "FAIRbioHeadersTools_0.1.0.tar.gz"
+    },
+    {
+      "name": "source_package_contains_packaged_rust_lane",
+      "ok": true,
+      "shipped": "vendor archive, provenance, lock, packaged helper; tools/ correctly absent"
+    },
+    {
+      "name": "install_isolated_library_exit0",
+      "ok": true,
+      "status": 0,
+      "tail": "** building package indices | ** testing if installed package can be loaded from temporary location | ** testing if installed package can be loaded from final location | ** testing if installed package keeps a record of temporary installation path | * DONE (FAIRbioHeadersTools)"
+    },
+    {
+      "name": "configure_win_gnu_target_selected",
+      "ok": true,
+      "line": "configure.win: host=x86_64-pc-windows-msvc target='--target x86_64-pc-windows-gnu' MSRV OK",
+      "meaning": "the generated Makevars pinned the Rtools-compatible GNU target (or the run failed loudly upstream; MSVC-only acceptance would be a FAIL here)"
+    },
+    {
+      "name": "sha512_256_external_vectors_native_windows",
+      "ok": true,
+      "status": 0,
+      "out": "VECTORS-OK"
+    },
+    {
+      "name": "routine_registration_complete",
+      "ok": true,
+      "status": 0,
+      "out": "REGISTRATION-OK"
+    },
+    {
+      "name": "load_unload_reload_clean",
+      "ok": true,
+      "status": 0,
+      "out": "LOAD-UNLOAD-OK"
+    },
+    {
+      "name": "missing_artifact_refuses_load",
+      "ok": true,
+      "status": 0,
+      "out": "MISSING-ARTIFACT-REFUSED: DLL 'FAIRbioHeadersTools' not found: maybe not installed for this architecture? "
+    },
+    {
+      "name": "negative_control_receipt_summary_fail_closed",
+      "ok": true,
+      "control": "complete set passes; removing the install case forces FAIL",
+      "control_status": "FAIL",
+      "missing": "install_isolated_library_exit0"
+    }
+  ],
+  "commit": {
+    "head": "39b4b9bfeef3f94aa965660a3a9e4813fc0bb1ea",
+    "describe": "39b4b9b"
+  },
+  "source_package": {
+    "file": "FAIRbioHeadersTools_0.1.0.tar.gz",
+    "bytes": 13346608,
+    "sha256": "b8b9c76483c7824ebc3492e57feedeec2b21a6c16a711db9cf2df0137ae78d92"
+  },
+  "tests_order": ["environment_native_windows", "toolchain_identities_recorded", "vendored_source_manifest_verified", "source_package_built", "source_package_contains_packaged_rust_lane", "install_isolated_library_exit0", "configure_win_gnu_target_selected", "sha512_256_external_vectors_native_windows", "routine_registration_complete", "load_unload_reload_clean", "missing_artifact_refuses_load", "negative_control_receipt_summary_fail_closed"],
+  "summary": {
+    "status": "PASS",
+    "total": 12,
+    "passed": 12,
+    "failed": 0,
+    "missing_required": [],
+    "unexpected_names": [],
+    "counts_ok": true,
+    "has_duplicates": false
+  },
+  "status": "PASS",
+  "finished_utc": "2026-12-05T15:04:17Z",
+  "scope_note": "Native Windows/Rtools packaging qualification only. The full #28 semantic suite, macOS/Linux acceptance and CRAN/G1 matters are out of scope and unchanged by this receipt; no dependency retirement is claimed. Mocked controls (tools/selftest_windows_config.R) are a different artifact and are NOT represented here."
+}

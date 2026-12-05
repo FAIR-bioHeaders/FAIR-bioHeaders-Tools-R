@@ -19,38 +19,25 @@
 # extendr exports each #[extendr] function as the C entry point `wrap__<name>`
 # in the package shared object; resolve them once at load.
 .bh_rust_init <- function(pkgname) {
-  dll <- getLoadedDLLs()[[pkgname]]
-  if (is.null(dll)) {
+  # All Rust-lane calls go through the registered dispatcher bh_extendr
+  # (src/entry.c): the registration table is the only lookup channel that
+  # behaves identically on Windows (restricted DLL exports) and unix. The
+  # dispatcher itself carries no logic.
+  disp <- get0("C_bh_extendr", envir = asNamespace(pkgname), inherits = FALSE)
+  if (is.null(disp)) {
     stop(
-      "the shared library of package ", pkgname, " is not loaded; reinstall the package ",
-      "from source (the extendr lane needs a Rust toolchain >= 1.85, see DESCRIPTION ",
-      "SystemRequirements).",
+      "the extendr dispatcher routine C_bh_extendr is missing from this build; ",
+      "reinstall from source with a Rust toolchain >= 1.85 (DESCRIPTION ",
+      "SystemRequirements). Do not work around this by routing digests through ",
+      "another implementation: a different or truncated hash yields a plausible ",
+      "value that is wrong for every file (docs/FORMAT.md rule R4).",
       call. = FALSE
     )
   }
-  for (nm in c(
-    "digest_sha512_256_b64", "digest_sha512_256_raw", "digest_sha512_256_hex",
-    "backend_probe"
-  )) {
-    # entry.c enables dynamic symbol lookup precisely for these exported
-    # extendr symbols (name-based .Call remains refused by R_forceSymbols);
-    # lookup goes through the DLLInfo object.
-    sym <- tryCatch(
-      getNativeSymbolInfo(paste0("wrap__", nm), PACKAGE = dll)$address,
-      error = function(e) NULL
-    )
-    if (is.null(sym)) {
-      stop(
-        "the extendr routine wrap__", nm, " is missing from this build; reinstall ",
-        "from source with a Rust toolchain >= 1.85 (DESCRIPTION SystemRequirements). ",
-        "Do not work around this by routing digests through another implementation: ",
-        "a different or truncated hash yields a plausible value that is wrong for ",
-        "every file (docs/FORMAT.md rule R4).",
-        call. = FALSE
-      )
-    }
-    assign(nm, sym, envir = .bh_rust)
-  }
+  assign("digest_b64", function(bytes) .Call(C_bh_extendr, 0L, bytes), envir = .bh_rust)
+  assign("digest_raw", function(bytes) .Call(C_bh_extendr, 1L, bytes), envir = .bh_rust)
+  assign("digest_hex", function(bytes) .Call(C_bh_extendr, 2L, bytes), envir = .bh_rust)
+  assign("probe", function() .Call(C_bh_extendr, 3L, NULL), envir = .bh_rust)
   invisible(TRUE)
 }
 
@@ -61,7 +48,7 @@
 # missing, mislinked or substituted library fails HERE, at load, not later
 # inside a checksum.
 .bh_rust_selftest <- function() {
-  got <- .Call(.bh_rust$backend_probe)
+  got <- .bh_rust$probe()
   expected <- "Nb20OjIsPjYdc/VybIo3Uv6BQ0KZsg23Q75LkRPoVaQ="
   if (!identical(got$backend, "rust/extendr/fair-bioheaders-tools") ||
       !identical(unname(got$probe_b64), expected) ||
@@ -82,7 +69,7 @@
 # FAIR-bioHeaders Rust core through the thin extendr adapter (Tools-R #28).
 # Reachability/identity only; there is no switch and no fallback.
 bh_digest_backend <- function() {
-  got <- .Call(.bh_rust$backend_probe)
+  got <- .bh_rust$probe()
   list(
     backend = got$backend,
     probe_b64 = unname(got$probe_b64),

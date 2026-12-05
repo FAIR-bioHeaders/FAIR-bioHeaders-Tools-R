@@ -85,11 +85,12 @@ test_that("malformed inputs keep the existing error conditions (API preserved)",
   expect_error(bh_sha512_256(as.raw(65), encoding = "base32"), "should be one of")
   expect_error(bh_sha512_256(as.raw(65), encoding = c("hex", "b64")), "arg")
   expect_identical(nchar(bh_sha512_256(as.raw(c(65, 66)), encoding = "b64")), 44L)
-  # Calling the extendr routine directly with a non-raw value must surface a
-  # native error CONDITION (structured Rust Err/conversion failure), not a value.
-  sym <- get(".bh_rust", envir = asNamespace("FAIRbioHeadersTools"))$digest_sha512_256_b64
-  expect_error(.Call(sym, "abc"))
-  expect_error(.Call(sym, 42L))
+  # Driving the dispatcher with a non-raw payload must surface a native Rust
+  # conversion error CONDITION (structured error, not a value) through the
+  # extendr boundary.
+  disp <- get("C_bh_extendr", envir = asNamespace("FAIRbioHeadersTools"))
+  expect_error(.Call(disp, 0L, "abc"))
+  expect_error(.Call(disp, 0L, 42L))
 })
 
 test_that("ownership: repeated calls, GC and long vectors stay healthy", {
@@ -146,4 +147,21 @@ test_that("vendored Rust lane is fully audited against its provenance manifest",
   expect_true(any(grepl("count",verify_rust_vendoring(tmp))))
   stopifnot(file.copy(file.path(root,"PROVENANCE-RUST.json"),file.path(tmp,"PROVENANCE-RUST.json"),overwrite=TRUE))
   expect_identical(verify_rust_vendoring(tmp),character())
+})
+
+test_that("load guard requires all C routines in the actual registration table", {
+  dll <- getLoadedDLLs()[["FAIRbioHeadersTools"]]
+  registered <- getDLLRegisteredRoutines(dll)$.Call
+  ns <- asNamespace("FAIRbioHeadersTools")
+  need <- c("digest", "digest_len", "stream_new", "stream_scan", "stream_update",
+            "stream_value", "selftest", "gz_open", "gz_read", "gz_close", "bh_extendr")
+  expect_true(all(need %in% names(registered)))
+  guard <- get(".bh_require_native_registration", envir = ns)
+  expect_true(guard(registered, ns))
+  # Namespace bindings are still present: a missing registration must be caught
+  # from the table rather than accepted because get0(C_gz_*) is non-NULL.
+  for (name in c("gz_open", "gz_read", "gz_close")) {
+    expect_false(is.null(get0(paste0("C_", name), envir = ns)))
+    expect_error(guard(registered[names(registered) != name], ns), paste0("C_", name))
+  }
 })
