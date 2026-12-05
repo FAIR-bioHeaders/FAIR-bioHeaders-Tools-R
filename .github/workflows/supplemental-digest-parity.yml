@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: MPL-2.0
+# Supplemental (explicitly NON-BLOCKING) C-vs-Rust digest parity — see
+# tools/differential_digest_c.R and the native-language CI rule on R #28:
+# foreign/legacy differentials are drift evidence, never primary acceptance.
+
+name: Supplemental digest parity
+
+on:
+  pull_request:
+    paths:
+      - src/**
+      - R/**
+      - tools/differential_digest_c.R
+      - .github/workflows/supplemental-digest-parity.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true # supplemental by design; a failure reports, never gates
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
+        with:
+          use-public-rspm: true
+      - name: Install dependencies
+        run: |
+          install.packages(c("digest", "jsonlite", "jsonvalidate", "yaml"))
+        shell: Rscript {0}
+      - name: Install the package (both lanes compiled)
+        run: R CMD INSTALL --no-multiarch .
+      - name: Run the supplemental parity check
+        run: Rscript tools/differential_digest_c.R

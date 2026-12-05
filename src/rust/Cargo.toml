@@ -1,0 +1,16 @@
+[package]
+name = "fbh-r-digest"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+extendr-api = { version = "=0.9.0", features = ["serde"] }
+fair-bioheaders-tools = { path = "engine/crates/fair-bioheaders-tools" }
+data-encoding = "2"
+
+[dev-dependencies]
+data-encoding = "2"

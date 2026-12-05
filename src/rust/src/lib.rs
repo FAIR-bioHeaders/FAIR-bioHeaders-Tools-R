@@ -1,0 +1,63 @@
+//! Thin extendr adapter over the shared FAIR-bioHeaders Rust core (Tools-R #28).
+//!
+//! ALL FH* semantics live in `fair-bioheaders-tools`; this crate only converts
+//! native R values and structured results — no parsing, no second
+//! implementation, no fallbacks. Every function here exists only in this
+//! compiled Rust library: if the library is missing or mislinked, `.Call`
+//! fails at package load; nothing here can silently reach a legacy path.
+//!
+//! SPDX-License-Identifier: MPL-2.0
+
+use extendr_api::prelude::*;
+
+/// SHA-512/256 of `bytes` (FIPS 180-4 section 5.3.8; docs/FORMAT.md rule R4),
+/// computed by the shared engine, returned as canonical padded base64
+/// (44 characters). Input is raw bytes exactly as R holds them (NUL included).
+#[extendr]
+fn digest_sha512_256_b64(bytes: Vec<u8>) -> String {
+    fair_bioheaders_tools::checksum::sha512_256_base64(&bytes)
+}
+
+/// Raw 32-byte digest as an R raw vector: the engine's canonical base64
+/// decoded with the same `data-encoding` alphabet the engine encoded with
+/// (a lossless, injective re-rendering of the identical engine output).
+#[extendr]
+fn digest_sha512_256_raw(bytes: Vec<u8>) -> Robj {
+    let b64 = fair_bioheaders_tools::checksum::sha512_256_base64(&bytes);
+    Robj::from(data_encoding::BASE64.decode(b64.as_bytes()).unwrap_or_default())
+}
+
+/// Lowercase hex of the same engine digest.
+#[extendr]
+fn digest_sha512_256_hex(bytes: Vec<u8>) -> String {
+    let raw = data_encoding::BASE64
+        .decode(
+            fair_bioheaders_tools::checksum::sha512_256_base64(&bytes).as_bytes(),
+        )
+        .unwrap_or_default();
+    data_encoding::HEXLOWER.encode(&raw)
+}
+
+/// Reachability/identity probe for the installed-package check: the probe
+/// digest below can only be produced by the engine linked into THIS library.
+#[extendr]
+fn backend_probe() -> List {
+    let probe = b"FAIR-bioHeaders R extendr lane probe \0 (Tools-R #28)";
+    list!(
+        backend = "rust/extendr/fair-bioheaders-tools",
+        probe_b64 = fair_bioheaders_tools::checksum::sha512_256_base64(probe),
+        digest_len = 32i64
+    )
+}
+
+// Input-conversion failures inside extendr (e.g. a non-raw passed directly to
+// a wrap__ entry point) become native R error conditions, never values —
+// exercised in tests/testthat/test-rust-digest.R.
+
+extendr_module! {
+    mod fhrdigest;
+    fn digest_sha512_256_b64;
+    fn digest_sha512_256_raw;
+    fn digest_sha512_256_hex;
+    fn backend_probe;
+}

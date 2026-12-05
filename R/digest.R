@@ -1,17 +1,21 @@
 #' SHA-512/256 digests, computed natively in this package
 #'
 #' The FAIR-bioHeaders file checksum is SHA-512/256 - docs/FORMAT.md rule R4, the
-#' 32-byte member of the SHA-512 family defined in FIPS 180-4 section 5.3.8. Neither
-#' `digest` nor the R `openssl` package provides that algorithm, so the core is vendored
-#' in `src/` and called through `.Call`. `docs/DIGEST.md` in the source repository
-#' records the routes that were measured and rejected, and the evidence this one rests
-#' on.
+#' 32-byte member of the SHA-512 family defined in FIPS 180-4 section 5.3.8. The
+#' digest is computed by the shared FAIR-bioHeaders Rust core
+#' (`fair-bioheaders-tools::checksum`), reached from R through the thin extendr
+#' adapter of R #28 (`R/rust.R`, `src/rust/`); the engine sources are vendored at
+#' an immutable `core-v*` tag with provenance in `src/rust/PROVENANCE-RUST.json`.
+#' `docs/DIGEST.md` records the routes that were measured and rejected, the
+#' remaining vendored-C responsibilities (plain SHA-512, incremental streams and
+#' the rule-R10 scan) and the evidence this lane rests on.
 #'
-#' There is no fallback. If the compiled core is missing or miscompiled these calls
-#' error; nothing here silently substitutes SHA-512, a truncated SHA-512, an external
+#' There is no fallback. If the compiled Rust library is missing or mislinked
+#' these calls error, and the package refuses to load; nothing here silently
+#' substitutes SHA-512, a truncated SHA-512, another hash library, an external
 #' command or the Python toolkit. Truncated SHA-512 is a different algorithm that
-#' produces a plausible 44-character value for every file, and that is the failure mode
-#' this design refuses.
+#' produces a plausible 44-character value for every file, and that is the failure
+#' mode this design refuses.
 #'
 #' @name digest
 NULL
@@ -79,6 +83,12 @@ NULL
       call. = FALSE
     )
   }
+  
+  # The extendr lane over the shared Rust core (R #28): resolve its routines,
+  # initialise the module and run the linked-engine probe. A build without the
+  # Rust lane fails to load; there is no fallback (see R/rust.R).
+  .bh_rust_init(pkgname)
+  .bh_rust_selftest()
   invisible(NULL)
 }
 
@@ -99,7 +109,13 @@ NULL
 bh_sha512_256 <- function(bytes, encoding = c("raw", "hex", "b64")) {
   encoding <- match.arg(encoding)
   if (!is.raw(bytes)) stop("`bytes` must be a raw vector", call. = FALSE)
-  .Call(C_digest, bytes, .bh_algo_number("sha512-256"), encoding)
+  # R #28: this lane calls ONLY the shared Rust core through extendr
+  # (R/rust.R). The C_digest routine remains registered solely for plain
+  # SHA-512 and the incremental streams; the sha512-256 algorithm number is
+  # deliberately NOT passed to it anywhere in this package any more.
+  if (identical(encoding, "raw")) return(.Call(.bh_rust$digest_sha512_256_raw, bytes))
+  if (identical(encoding, "hex")) return(.Call(.bh_rust$digest_sha512_256_hex, bytes))
+  .Call(.bh_rust$digest_sha512_256_b64, bytes)
 }
 
 #' @rdname bh_sha512_256

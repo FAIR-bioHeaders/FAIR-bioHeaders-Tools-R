@@ -6,3 +6,5 @@
 ^AGENTS.md$
 ^vector-report$
 ^\.git$
+^src/rust/vendor$
+^src/rust/target$

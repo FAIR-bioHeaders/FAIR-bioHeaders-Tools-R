@@ -1,0 +1,973 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Combine and checksum stamp/restamp (Tools#214, W2 writer slice).
+//!
+//! A port of the reference `bioheaders combine` (Tools-Python
+//! `bioheaders/cli.py` `_combine_from`, `combined_header`, `split_lead`):
+//!
+//! 1. read the metadata (YAML, JSON, or the header of a FASTA/GFA/GFF3 file,
+//!    gzip/BGZF allowed) with the engine's own reader;
+//! 2. require a header family the container carries (R17);
+//! 3. strip the sequence's existing header block ([`crate::strip`], framing
+//!    only, input decompressed);
+//! 4. for GFF3, split off the `##gff-version` line, which stays first (G1);
+//! 5. stamp: write the header with the placeholder checksum `A…A=`, compute
+//!    SHA-512/256 over `lead + header + body` exactly as `verify` does (the
+//!    one root checksum line excluded), and write the header again with that
+//!    checksum;
+//! 6. validate the stamped record (selection, schema, family), as the
+//!    reference's `fhr_validate` does, by reading the written header back;
+//! 7. output `lead + header + body`.
+//!
+//! Restamping is the same operation with the file's own header as the
+//! metadata ([`Engine::restamp_bytes`]).
+//!
+//! The header bytes are [`crate::serialize::header`]'s: the reference's
+//! PyYAML dump, byte for byte. Output is plain bytes. Like strip, compressed
+//! sequence input is decompressed and the reference's BGZF re-encoding of
+//! `.gz`/`.bgz` output paths is an application-layer step (`write_to`), not
+//! done here. Default output names, `-` for standard streams and the
+//! required-value warnings stay in the host CLI, as for `verify`.
+
+use crate::Container;
+use crate::diagnostics::Code;
+use crate::engine::{Engine, EngineError, Operation};
+use crate::framing::{Kind, is_gff3_version_line};
+use crate::report::{Diagnostic, Layer, Report, Severity};
+use crate::serialize::{self, SerializeError};
+use crate::strip::{
+    Cleanup, StripError, descriptor_path, open_descriptor, resolve_symlinks, same_file,
+    temporary_beside,
+};
+use crate::value::Value;
+use std::io::Write;
+use std::path::Path;
+
+/// The placeholder the reference stamps before hashing (`"A" * 43 + "="`).
+const PLACEHOLDER: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+
+/// A combined file, in memory.
+#[derive(Clone, Debug)]
+pub struct Combined {
+    /// The output: GFF3 version line (GFF3 only), header block, payload.
+    pub output: Vec<u8>,
+    /// The checksum stamped into the header.
+    pub checksum: String,
+    /// The header type of the stamped record (`FHR`, `FHP`, `FHGFF3`, `FHT`).
+    pub header_type: String,
+    /// Advisory diagnostics from validating the stamped record (V5–V7, R14).
+    pub warnings: Vec<Diagnostic>,
+}
+
+/// What [`Engine::combine_path`] wrote.
+#[derive(Clone, Debug)]
+pub struct CombineSummary {
+    /// The checksum stamped into the header.
+    pub checksum: String,
+    /// The header type of the stamped record.
+    pub header_type: String,
+    /// Bytes written.
+    pub output_bytes: u64,
+    /// Advisory diagnostics from validating the stamped record.
+    pub warnings: Vec<Diagnostic>,
+}
+
+/// Why combine produced nothing.
+#[derive(Clone, Debug)]
+pub enum CombineError {
+    /// The inputs were rejected: the metadata did not read, its family does
+    /// not fit the container, the sequence's framing failed, or the stamped
+    /// record is invalid. The diagnostic carries the registry code.
+    Rejected(Box<Diagnostic>),
+    /// A call-level failure (I/O, invalid argument, internal).
+    Engine(EngineError),
+}
+
+impl From<EngineError> for CombineError {
+    fn from(error: EngineError) -> CombineError {
+        CombineError::Engine(error)
+    }
+}
+
+impl From<std::io::Error> for CombineError {
+    fn from(error: std::io::Error) -> CombineError {
+        CombineError::Engine(EngineError::Io {
+            message: error.to_string(),
+        })
+    }
+}
+
+impl From<StripError> for CombineError {
+    fn from(error: StripError) -> CombineError {
+        match error {
+            StripError::Framing { diagnostic, .. } => CombineError::Rejected(diagnostic),
+            StripError::Engine(e) => CombineError::Engine(e),
+        }
+    }
+}
+
+fn rejected(diagnostic: Diagnostic) -> CombineError {
+    CombineError::Rejected(Box::new(diagnostic))
+}
+
+fn sequence_kind(container: Container) -> Result<Kind, CombineError> {
+    match container {
+        Container::Fasta | Container::FhpFasta | Container::Gfa | Container::Gff3 => {
+            Ok(container.kind().expect("sequence container"))
+        }
+        other => Err(CombineError::Engine(EngineError::InvalidArgument {
+            message: format!(
+                "combine needs an explicit sequence container (fasta, fhp-fasta, gfa or gff3), not {}",
+                other.as_str()
+            ),
+        })),
+    }
+}
+
+/// The first error of `report` in `layers`, if any.
+fn first_error(report: &Report, layers: &[Layer]) -> Option<Diagnostic> {
+    report
+        .diagnostics
+        .iter()
+        .find(|d| d.severity == Severity::Error && layers.contains(&d.layer))
+        .cloned()
+}
+
+/// The GFF3 lead line (terminator included) and where the rest starts, as
+/// the reference's `split_lead` finds it: up to the first CR or LF, a CRLF
+/// pair kept together; the whole body when there is no line end.
+fn split_lead(body: &[u8]) -> Result<usize, CombineError> {
+    let end = match body.iter().position(|b| *b == b'\n' || *b == b'\r') {
+        Some(i) if body[i] == b'\r' && body.get(i + 1) == Some(&b'\n') => i + 2,
+        Some(i) => i + 1,
+        None => body.len(),
+    };
+    if !is_gff3_version_line(&body[..end]) {
+        return Err(rejected(Diagnostic::new(
+            Code::G1BadVersionLine,
+            "GFF3 must begin with ##gff-version 3, optionally with a .x.y version \
+             (FAIR-bioHeaders-Specification docs/FHGFF3.md G1)",
+        )));
+    }
+    Ok(end)
+}
+
+/// `record` with its root `checksum` set (in place when present, else last).
+fn with_checksum(record: &Value, checksum: &str) -> Value {
+    let Value::Object(items) = record else {
+        unreachable!("records are objects")
+    };
+    let mut items = items.clone();
+    match items.iter_mut().find(|(k, _)| k == "checksum") {
+        Some((_, value)) => *value = Value::String(checksum.to_owned()),
+        None => items.push(("checksum".to_owned(), Value::String(checksum.to_owned()))),
+    }
+    Value::Object(items)
+}
+
+/// A serializer failure as a rejection: R13 for a non-finite number, the
+/// YAML depth limit for nesting past [`serialize::MAX_DEPTH`].
+pub(crate) fn serialize_error(
+    engine: &Engine,
+    record: &Value,
+    error: SerializeError,
+) -> CombineError {
+    let kind = engine.record_header_type(record);
+    let code = match error {
+        SerializeError::NonFinite { .. } => Code::R13NonFinite,
+        SerializeError::TooDeep { .. } => Code::LimitYamlDepth,
+    };
+    rejected(Diagnostic::new(code, format!("{kind}: {error}")))
+}
+
+/// The record a metadata read returned, or its first framing/YAML error.
+fn metadata_of(report: Report) -> Result<Value, CombineError> {
+    if let Some(d) = first_error(&report, &[Layer::Framing, Layer::Yaml]) {
+        return Err(rejected(d));
+    }
+    report.metadata.ok_or_else(|| {
+        rejected(Diagnostic::new(
+            Code::InputNotObject,
+            "FHR metadata must be an object with string keys",
+        ))
+    })
+}
+
+/// The stamping state shared by the in-memory and path entry points.
+struct Stamp<'a> {
+    engine: &'a Engine,
+    container: Container,
+    kind: Kind,
+    record: Value,
+    header_type: String,
+}
+
+impl<'a> Stamp<'a> {
+    fn new(
+        engine: &'a Engine,
+        record: &Value,
+        container: Container,
+    ) -> Result<Stamp<'a>, CombineError> {
+        let kind = sequence_kind(container)?;
+        if !matches!(record, Value::Object(_)) {
+            return Err(rejected(Diagnostic::new(
+                Code::InputNotObject,
+                "FHR metadata must be an object with string keys",
+            )));
+        }
+        let header_type = engine.record_header_type(record);
+        if let Some(d) = crate::family::check_container(kind, &header_type, engine.fht_available())
+        {
+            return Err(rejected(d));
+        }
+        Ok(Stamp {
+            engine,
+            container,
+            kind,
+            record: record.clone(),
+            header_type,
+        })
+    }
+
+    fn header(&self, checksum: &str) -> Result<Vec<u8>, CombineError> {
+        let record = with_checksum(&self.record, checksum);
+        serialize::header(&record, self.kind)
+            .map(String::into_bytes)
+            .map_err(|e| serialize_error(self.engine, &record, e))
+    }
+
+    /// A checksum stream already fed `lead` and the placeholder header.
+    fn hasher(&self, lead: &[u8]) -> Result<crate::Verifier, CombineError> {
+        let mut verifier = self.engine.stream(Operation::Verify, self.container);
+        verifier.feed(lead)?;
+        verifier.feed(&self.header(PLACEHOLDER)?)?;
+        Ok(verifier)
+    }
+
+    /// The computed checksum of a finished checksum stream.
+    fn checksum(&self, verifier: crate::Verifier) -> Result<String, CombineError> {
+        let report = verifier.finish()?;
+        if let Some(computed) = report.checksum.as_ref().and_then(|c| c.computed.clone()) {
+            return Ok(computed);
+        }
+        Err(rejected(
+            first_error(&report, &[Layer::Framing, Layer::Checksum]).unwrap_or_else(|| {
+                Diagnostic::new(
+                    Code::R2ChecksumLines,
+                    "Expected exactly one scalar checksum header line",
+                )
+            }),
+        ))
+    }
+
+    /// The final header for `checksum`, validated like `fhr_validate`.
+    fn finish(
+        &self,
+        lead: &[u8],
+        checksum: &str,
+    ) -> Result<(Vec<u8>, Vec<Diagnostic>), CombineError> {
+        let header = self.header(checksum)?;
+        let mut check = Vec::with_capacity(lead.len() + header.len());
+        check.extend_from_slice(lead);
+        check.extend_from_slice(&header);
+        let report = self
+            .engine
+            .verify_bytes(Operation::Validate, self.container, &check)?;
+        if let Some(d) = report
+            .diagnostics
+            .iter()
+            .find(|d| d.severity == Severity::Error)
+        {
+            return Err(rejected(d.clone()));
+        }
+        let warnings = report
+            .diagnostics
+            .into_iter()
+            .filter(|d| d.severity == Severity::Warning)
+            .collect();
+        Ok((header, warnings))
+    }
+}
+
+impl Engine {
+    /// Read a metadata record the way the reference's `read_metadata` does:
+    /// a YAML or JSON file, or the header of a FASTA/GFA/GFF3 file (which is
+    /// read to its end, so framing errors anywhere count). Only reading has
+    /// to succeed; the record is validated after stamping.
+    pub fn read_metadata(&self, container: Container, input: &[u8]) -> Result<Value, CombineError> {
+        let op = if container.kind().is_some() {
+            Operation::Verify
+        } else {
+            Operation::Validate
+        };
+        let report = self.verify_bytes(op, container, input)?;
+        metadata_of(report)
+    }
+
+    /// Combine `record` with `sequence` (any existing header is replaced),
+    /// stamping the checksum. `sequence` may be gzip/BGZF; the output is
+    /// plain. `container` is the sequence's: `Fasta`, `FhpFasta`, `Gfa` or
+    /// `Gff3` (no sniffing: the reference takes it from the command).
+    pub fn combine_value(
+        &self,
+        record: &Value,
+        sequence: &[u8],
+        container: Container,
+    ) -> Result<Combined, CombineError> {
+        crate::engine::guard(|| {
+            let stamp = Stamp::new(self, record, container)?;
+            let (body, _) = self.strip_bytes(container, sequence)?;
+            let split = if stamp.kind == Kind::Gff3 {
+                split_lead(&body)?
+            } else {
+                0
+            };
+            let (lead, rest) = body.split_at(split);
+            let mut hasher = stamp.hasher(lead)?;
+            hasher.feed(rest)?;
+            let checksum = stamp.checksum(hasher)?;
+            let (header, warnings) = stamp.finish(lead, &checksum)?;
+            let mut output = Vec::with_capacity(body.len() + header.len());
+            output.extend_from_slice(lead);
+            output.extend_from_slice(&header);
+            output.extend_from_slice(rest);
+            Ok(Combined {
+                output,
+                checksum,
+                header_type: stamp.header_type,
+                warnings,
+            })
+        })
+    }
+
+    /// `bioheaders combine METADATA SEQUENCE` in memory: `metadata` is read
+    /// with [`Engine::read_metadata`] from `metadata_container`.
+    pub fn combine_bytes(
+        &self,
+        metadata: &[u8],
+        metadata_container: Container,
+        sequence: &[u8],
+        container: Container,
+    ) -> Result<Combined, CombineError> {
+        let record = crate::engine::guard(|| self.read_metadata(metadata_container, metadata))?;
+        self.combine_value(&record, sequence, container)
+    }
+
+    /// Restamp a file: its own header is the metadata (checksum replaced).
+    pub fn restamp_bytes(
+        &self,
+        container: Container,
+        input: &[u8],
+    ) -> Result<Combined, CombineError> {
+        self.combine_bytes(input, container, input, container)
+    }
+
+    /// [`Engine::read_metadata`] from a file, streamed: a metadata file, or
+    /// a FASTA/GFA/GFF3 file read to its end for its header.
+    pub fn read_metadata_path(
+        &self,
+        container: Container,
+        path: &Path,
+    ) -> Result<Value, CombineError> {
+        crate::engine::guard(|| {
+            let op = if container.kind().is_some() {
+                Operation::Verify
+            } else {
+                Operation::Validate
+            };
+            if std::fs::metadata(path)?.is_dir() {
+                return Err(invalid(format!("input {} is a directory", path.display())));
+            }
+            let report = self.verify_path(op, container, path)?;
+            metadata_of(report)
+        })
+    }
+
+    /// Combine into a file, streaming the sequence twice
+    /// (hash, then write), as the reference does. Pass 1 computes the
+    /// checksum and a keyed digest of the stripped stream; pass 2 recomputes
+    /// only that digest while writing and fails when it or the length
+    /// differs (the input changed between the passes).
+    /// The output is written to a temporary file beside it that replaces it
+    /// only on success; a symbolic-link output is followed and kept; an
+    /// output that is one of the inputs is refused (as the reference's
+    /// "Output must differ from the input files"); an existing non-regular
+    /// output (a device or FIFO) is written in place, like the reference.
+    /// Also written in place, and NOT all-or-nothing (a failure after the
+    /// header is validated leaves partial output): an existing output whose
+    /// directory is not writable, and standard output or error named as
+    /// `/dev/stdout`, `/dev/stderr`, `/dev/fd/1|2` or `/proc/self/fd/1|2`
+    /// (written through a duplicate of the descriptor). Other descriptor
+    /// paths naming a regular file are refused before anything is read.
+    pub fn combine_path(
+        &self,
+        record: &Value,
+        sequence: &Path,
+        container: Container,
+        output: &Path,
+        inputs: &[&Path],
+    ) -> Result<CombineSummary, CombineError> {
+        crate::engine::guard(|| {
+            self.combine_path_inner(record, sequence, container, output, inputs)
+        })
+    }
+
+    /// [`Engine::combine_path`] into a writer (standard output, say): the
+    /// header is computed and validated from the first read before anything
+    /// is written, then the second read is streamed into `writer`. If the
+    /// input changed between the reads, the call fails after writing (the
+    /// writer cannot be rolled back); a host that needs all-or-nothing
+    /// output buffers or uses [`Engine::combine_path`].
+    pub fn combine_path_writer(
+        &self,
+        record: &Value,
+        sequence: &Path,
+        container: Container,
+        writer: &mut dyn Write,
+    ) -> Result<CombineSummary, CombineError> {
+        crate::engine::guard(|| {
+            let first = self.combine_first_pass(record, sequence, container)?;
+            let output_bytes = self.combine_second_pass(&first, sequence, writer)?;
+            Ok(first.summary(output_bytes))
+        })
+    }
+
+    /// Pass 1: hash lead + placeholder header + stripped body, and digest
+    /// the stripped stream; build and validate the final header.
+    fn combine_first_pass<'a>(
+        &'a self,
+        record: &Value,
+        sequence: &Path,
+        container: Container,
+    ) -> Result<FirstPass<'a>, CombineError> {
+        let stamp = Stamp::new(self, record, container)?;
+        check_sequence(sequence)?;
+        let keys = std::collections::hash_map::RandomState::new();
+        let mut sink = Pass::new(&stamp, None, &keys, true);
+        let stripped = self.strip_reader(container, std::fs::File::open(sequence)?, &mut sink);
+        if let Some(e) = sink.error.take() {
+            return Err(e);
+        }
+        stripped?;
+        let hasher = sink.take_hasher()?;
+        let seen = sink.seen();
+        let checksum = stamp.checksum(hasher)?;
+        let (header, warnings) = stamp.finish(&sink.lead, &checksum)?;
+        drop(sink);
+        #[cfg(test)]
+        tests::between_passes();
+        Ok(FirstPass {
+            stamp,
+            keys,
+            seen,
+            checksum,
+            header,
+            warnings,
+        })
+    }
+
+    /// Pass 2: write lead + header + stripped body, checking that the
+    /// stripped stream is the one pass 1 hashed.
+    fn combine_second_pass(
+        &self,
+        first: &FirstPass<'_>,
+        sequence: &Path,
+        writer: &mut dyn Write,
+    ) -> Result<u64, CombineError> {
+        let mut pass = Pass::new(
+            &first.stamp,
+            Some((writer, &first.header)),
+            &first.keys,
+            false,
+        );
+        let stripped = self.strip_reader(
+            first.stamp.container,
+            std::fs::File::open(sequence)?,
+            &mut pass,
+        );
+        if let Some(e) = pass.error.take() {
+            return Err(e);
+        }
+        stripped?;
+        let written = pass.finish_writing()?;
+        if pass.seen() != first.seen {
+            return Err(invalid(if descriptor_path(sequence) {
+                format!(
+                    "input {} cannot be read twice (combine reads the sequence twice); \
+                     copy it to a file first",
+                    sequence.display()
+                )
+            } else {
+                format!(
+                    "input {} changed while combining (it differs between the two \
+                     reads)",
+                    sequence.display()
+                )
+            }));
+        }
+        Ok(written)
+    }
+
+    fn combine_path_inner(
+        &self,
+        record: &Value,
+        sequence: &Path,
+        container: Container,
+        output: &Path,
+        inputs: &[&Path],
+    ) -> Result<CombineSummary, CombineError> {
+        // Everything about the output is decided before the sequence is
+        // read: an output that is an input is refused without a full read.
+        Stamp::new(self, record, container)?;
+        let source = check_sequence(sequence)?;
+        let mut sources = vec![(sequence, source)];
+        for path in inputs {
+            if let Ok(meta) = std::fs::metadata(path) {
+                sources.push((path, meta));
+            }
+        }
+        let refuse = |target: &Path, meta: &std::fs::Metadata| -> Result<(), CombineError> {
+            if sources.iter().any(|(p, m)| same_file(p, m, target, meta)) {
+                return Err(invalid(
+                    "Output must differ from the input files".to_owned(),
+                ));
+            }
+            Ok(())
+        };
+        let target = if descriptor_path(output) {
+            // A redirected stream (/dev/stdout, /dev/fd/N, /proc/self/fd/N):
+            // written in place, never replaced, even when it is a regular file.
+            if let Ok(meta) = std::fs::metadata(output) {
+                refuse(output, &meta)?;
+            }
+            // Opened before the sequence is read: a descriptor other than
+            // standard output or error is refused (see `open_descriptor`).
+            Target::Descriptor(open_descriptor(output)?)
+        } else {
+            match std::fs::metadata(output) {
+                Ok(meta) if !meta.is_file() => {
+                    refuse(output, &meta)?;
+                    Target::InPlace(output.to_path_buf())
+                }
+                Ok(_) => replace_target(output, &refuse)?,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    replace_target(output, &refuse)?
+                }
+                // Not statable for another reason (permissions, or a Windows
+                // device name such as NUL): report it rather than guess.
+                Err(e) => return Err(e.into()),
+            }
+        };
+        let first = self.combine_first_pass(record, sequence, container)?;
+        let output_bytes = match target {
+            Target::Descriptor(mut file) => {
+                self.combine_second_pass(&first, sequence, &mut file)?
+            }
+            Target::InPlace(path) => {
+                let mut file = std::fs::OpenOptions::new().write(true).open(path)?;
+                self.combine_second_pass(&first, sequence, &mut file)?
+            }
+            Target::Replace { resolved, existing } => {
+                self.combine_replace(&first, sequence, &resolved, existing.as_ref())?
+            }
+        };
+        Ok(first.summary(output_bytes))
+    }
+
+    /// Replace a regular or missing output through a temporary file beside
+    /// it. When the directory is not writable but the existing output is,
+    /// it is written in place instead, as `strip_path` does (that one case
+    /// is not all-or-nothing).
+    fn combine_replace(
+        &self,
+        first: &FirstPass<'_>,
+        sequence: &Path,
+        resolved: &Path,
+        existing: Option<&std::fs::Metadata>,
+    ) -> Result<u64, CombineError> {
+        let (temporary, file) = match temporary_beside(resolved) {
+            Ok(created) => created,
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && existing.is_some() => {
+                let file = std::fs::OpenOptions::new()
+                    .write(true)
+                    .truncate(true)
+                    .open(resolved)?;
+                let mut writer = std::io::BufWriter::new(file);
+                let written = self.combine_second_pass(first, sequence, &mut writer)?;
+                writer
+                    .into_inner()
+                    .map_err(|e| e.into_error())?
+                    .sync_all()?;
+                return Ok(written);
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let cleanup = Cleanup(Some(temporary.clone()));
+        if let Some(meta) = existing {
+            file.set_permissions(meta.permissions())?;
+        }
+        let mut writer = std::io::BufWriter::new(file);
+        let written = self.combine_second_pass(first, sequence, &mut writer)?;
+        let file = writer.into_inner().map_err(|e| e.into_error())?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&temporary, resolved)?;
+        cleanup.disarm();
+        Ok(written)
+    }
+}
+
+/// Where a path combine writes.
+enum Target {
+    /// Standard output or error, through a duplicate of the descriptor.
+    Descriptor(std::fs::File),
+    /// An existing non-regular file (a device or FIFO), written in place.
+    InPlace(std::path::PathBuf),
+    /// A regular or missing file (symbolic links followed), replaced.
+    Replace {
+        resolved: std::path::PathBuf,
+        existing: Option<std::fs::Metadata>,
+    },
+}
+
+fn replace_target(
+    output: &Path,
+    refuse: &dyn Fn(&Path, &std::fs::Metadata) -> Result<(), CombineError>,
+) -> Result<Target, CombineError> {
+    let resolved = resolve_symlinks(output)?;
+    let existing = match std::fs::metadata(&resolved) {
+        Ok(meta) => Some(meta),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.into()),
+    };
+    if let Some(meta) = &existing {
+        refuse(&resolved, meta)?;
+        if !meta.is_file() {
+            return Ok(Target::InPlace(resolved));
+        }
+    }
+    Ok(Target::Replace { resolved, existing })
+}
+
+/// The sequence's metadata, refusing what cannot be read twice by path: a
+/// directory, and a pipe, FIFO or device (copy it to a file first).
+fn check_sequence(sequence: &Path) -> Result<std::fs::Metadata, CombineError> {
+    let meta = std::fs::metadata(sequence)?;
+    if meta.is_dir() {
+        return Err(invalid(format!(
+            "input {} is a directory",
+            sequence.display()
+        )));
+    }
+    if !meta.is_file() {
+        return Err(invalid(format!(
+            "input {} is not a regular file and cannot be read twice (combine reads \
+             the sequence twice); copy it to a file first",
+            sequence.display()
+        )));
+    }
+    Ok(meta)
+}
+
+/// What pass 1 of a path combine leaves for pass 2.
+struct FirstPass<'a> {
+    stamp: Stamp<'a>,
+    keys: std::collections::hash_map::RandomState,
+    seen: (u64, u64),
+    checksum: String,
+    header: Vec<u8>,
+    warnings: Vec<Diagnostic>,
+}
+
+impl FirstPass<'_> {
+    fn summary(self, output_bytes: u64) -> CombineSummary {
+        CombineSummary {
+            checksum: self.checksum,
+            header_type: self.stamp.header_type,
+            output_bytes,
+            warnings: self.warnings,
+        }
+    }
+}
+
+fn invalid(message: String) -> CombineError {
+    CombineError::Engine(EngineError::InvalidArgument { message })
+}
+
+/// A strip sink for one pass: it holds back the GFF3 lead line, then
+/// writes (pass 2) lead, final header and body, and digests every stripped
+/// byte with a keyed hash (both passes). Pass 1 also feeds the checksum
+/// stream: lead, placeholder header and body. Pass 2 does not hash with
+/// SHA-512/256 again; its digest and length must equal pass 1's.
+struct Pass<'s, 'w> {
+    stamp: &'s Stamp<'s>,
+    lead: Vec<u8>,
+    lead_done: bool,
+    checksum: bool,
+    hasher: Option<crate::Verifier>,
+    digest: std::collections::hash_map::DefaultHasher,
+    length: u64,
+    writer: Option<(&'w mut dyn Write, &'w [u8])>,
+    written: u64,
+    error: Option<CombineError>,
+}
+
+impl<'s, 'w> Pass<'s, 'w> {
+    fn new(
+        stamp: &'s Stamp<'s>,
+        writer: Option<(&'w mut dyn Write, &'w Vec<u8>)>,
+        keys: &std::collections::hash_map::RandomState,
+        checksum: bool,
+    ) -> Pass<'s, 'w> {
+        use std::hash::BuildHasher;
+        Pass {
+            stamp,
+            lead: Vec::new(),
+            lead_done: false,
+            checksum,
+            hasher: None,
+            digest: keys.build_hasher(),
+            length: 0,
+            writer: writer.map(|(w, h)| (w, h.as_slice())),
+            written: 0,
+            error: None,
+        }
+    }
+
+    /// The keyed digest and length of every stripped byte seen.
+    fn seen(&self) -> (u64, u64) {
+        use std::hash::Hasher;
+        (self.digest.finish(), self.length)
+    }
+
+    /// Start the body: the lead is complete (or there is none).
+    fn start(&mut self) -> Result<(), CombineError> {
+        if self.stamp.kind == Kind::Gff3 {
+            split_lead(&self.lead)?;
+        }
+        if let Some((writer, header)) = &mut self.writer {
+            writer.write_all(&self.lead)?;
+            writer.write_all(header)?;
+            self.written += (self.lead.len() + header.len()) as u64;
+        }
+        if self.checksum {
+            self.hasher = Some(self.stamp.hasher(&self.lead)?);
+        }
+        self.lead_done = true;
+        Ok(())
+    }
+
+    fn body(&mut self, data: &[u8]) -> Result<(), CombineError> {
+        if data.is_empty() {
+            return Ok(());
+        }
+        // A framing failure stops the stream; the checksum reports it.
+        if let Some(hasher) = self.hasher.as_mut() {
+            hasher.feed(data)?;
+        }
+        if let Some((writer, _)) = &mut self.writer {
+            writer.write_all(data)?;
+            self.written += data.len() as u64;
+        }
+        Ok(())
+    }
+
+    fn push(&mut self, mut data: &[u8]) -> Result<(), CombineError> {
+        {
+            use std::hash::Hasher;
+            self.digest.write(data);
+            self.length += data.len() as u64;
+        }
+        if !self.lead_done && self.stamp.kind != Kind::Gff3 {
+            self.start()?;
+        }
+        if !self.lead_done {
+            // The lead ends at the first CR or LF; a CR needs one more byte
+            // to know whether an LF follows.
+            while !data.is_empty() && !self.lead_done {
+                if self.lead.last() == Some(&b'\r') {
+                    if data[0] == b'\n' {
+                        self.lead.push(b'\n');
+                        data = &data[1..];
+                    }
+                    self.start()?;
+                    break;
+                }
+                let byte = data[0];
+                self.lead.push(byte);
+                data = &data[1..];
+                if byte == b'\n' {
+                    self.start()?;
+                }
+            }
+        }
+        if self.lead_done {
+            self.body(data)?;
+        }
+        Ok(())
+    }
+
+    fn end(&mut self) -> Result<(), CombineError> {
+        if !self.lead_done {
+            self.start()?;
+        }
+        Ok(())
+    }
+
+    fn take_hasher(&mut self) -> Result<crate::Verifier, CombineError> {
+        if let Some(e) = self.error.take() {
+            return Err(e);
+        }
+        self.end()?;
+        Ok(self.hasher.take().expect("started"))
+    }
+
+    /// Bytes written (lead, header and body).
+    fn finish_writing(&mut self) -> Result<u64, CombineError> {
+        if let Some(e) = self.error.take() {
+            return Err(e);
+        }
+        self.end()?;
+        if let Some((writer, _)) = &mut self.writer {
+            writer.flush()?;
+        }
+        Ok(self.written)
+    }
+}
+
+impl Write for Pass<'_, '_> {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        if self.error.is_some() {
+            return Err(std::io::Error::other("combine failed"));
+        }
+        match self.push(data) {
+            Ok(()) => Ok(data.len()),
+            Err(e) => {
+                self.error = Some(e);
+                Err(std::io::Error::other("combine failed"))
+            }
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    thread_local! {
+        static BETWEEN: RefCell<Option<Box<dyn FnMut()>>> = RefCell::new(None);
+    }
+
+    /// Runs the test's hook between the two reads of the sequence.
+    pub(super) fn between_passes() {
+        BETWEEN.with(|hook| {
+            if let Some(f) = hook.borrow_mut().as_mut() {
+                f();
+            }
+        });
+    }
+
+    fn record(engine: &Engine) -> Value {
+        let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/example.fhr.fasta");
+        engine
+            .read_metadata(Container::Fasta, &std::fs::read(example).unwrap())
+            .unwrap()
+    }
+
+    /// The pass-2 check relies on one property of std's `DefaultHasher`
+    /// (whose algorithm std leaves unspecified): with the same keys, the
+    /// digest of a byte stream does not depend on how the stream is split
+    /// into writes. The strip stage may hand the two passes different
+    /// chunks, so this canary fails if a std change ever breaks it.
+    #[test]
+    fn digest_is_chunk_boundary_invariant() {
+        use std::hash::{BuildHasher, Hasher};
+        let keys = std::collections::hash_map::RandomState::new();
+        let data: Vec<u8> = (0..20_000u32).map(|i| (i * 31 % 251) as u8).collect();
+        let digest = |size: usize| {
+            let mut h = keys.build_hasher();
+            for chunk in data.chunks(size) {
+                h.write(chunk);
+            }
+            h.finish()
+        };
+        let whole = digest(data.len());
+        for size in [1, 2, 3, 7, 8, 9, 63, 64, 65, 4096, 19_999] {
+            assert_eq!(digest(size), whole, "chunks of {size}");
+        }
+        // Irregular splits too.
+        let mut h = keys.build_hasher();
+        let (mut at, mut step) = (0, 1);
+        while at < data.len() {
+            let end = (at + step).min(data.len());
+            h.write(&data[at..end]);
+            at = end;
+            step = step * 3 % 97 + 1;
+        }
+        assert_eq!(h.finish(), whole);
+        // A one-byte change changes it.
+        let mut changed = data.clone();
+        changed[10_000] ^= 1;
+        let mut h = keys.build_hasher();
+        h.write(&changed);
+        assert_ne!(h.finish(), whole);
+    }
+
+    /// The sequence is read twice; when it changes between the reads, the
+    /// checksum from the first read would not match the bytes the second
+    /// read writes, so combine fails and leaves the output untouched.
+    #[test]
+    fn input_changed_between_passes_is_refused() {
+        let engine = Engine::new().unwrap();
+        let record = record(&engine);
+        let dir = std::env::temp_dir().join(format!("fh-combine-unit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let sequence = dir.join("seq.fasta");
+        let out = dir.join("out.fasta");
+        let run = |change: Option<&'static [u8]>| {
+            std::fs::write(&sequence, b">s\nACGT\n").unwrap();
+            let target = sequence.clone();
+            BETWEEN.with(|hook| {
+                *hook.borrow_mut() = change.map(|bytes| {
+                    Box::new(move || std::fs::write(&target, bytes).unwrap()) as Box<dyn FnMut()>
+                });
+            });
+            let result = engine.combine_path(&record, &sequence, Container::Fasta, &out, &[]);
+            BETWEEN.with(|hook| *hook.borrow_mut() = None);
+            result
+        };
+        // Unchanged (rewritten with the same bytes): accepted.
+        let summary = run(Some(b">s\nACGT\n")).unwrap();
+        let expected = engine
+            .combine_value(&record, b">s\nACGT\n", Container::Fasta)
+            .unwrap();
+        assert_eq!(summary.checksum, expected.checksum);
+        assert_eq!(std::fs::read(&out).unwrap(), expected.output);
+        // Changed, same length or not: refused, output and directory as before.
+        for changed in [&b">s\nACGA\n"[..], b">s\nACGTT\n", b">s\n"] {
+            let changed: &'static [u8] = changed;
+            match run(Some(changed)) {
+                Err(CombineError::Engine(EngineError::InvalidArgument { message })) => {
+                    assert!(message.contains("changed while combining"), "{message}")
+                }
+                other => panic!("{other:?}"),
+            }
+            assert_eq!(std::fs::read(&out).unwrap(), expected.output);
+            let mut names: Vec<_> = std::fs::read_dir(&dir)
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect();
+            names.sort();
+            assert_eq!(names, ["out.fasta", "seq.fasta"]);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

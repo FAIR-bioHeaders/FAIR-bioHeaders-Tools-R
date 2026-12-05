@@ -1,0 +1,829 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Byte-preserving strip (Tools#214, writer slice 1): remove the leading
+//! header-block FHR lines and change nothing else.
+//!
+//! The output is *the input's bytes minus the leading header-block lines
+//! that carry the FHR prefix* (`;~` FASTA, `#~` GFA and GFF3), each removed
+//! unit being one complete line, prefix, content and terminator together
+//! ([`crate::framing`]'s block model, shared with the reader — there is no
+//! second header parser here). Everything else passes through verbatim:
+//! line-terminator styles (LF, CRLF, CR), blank lines, ordinary comments
+//! inside or after the block, the FHGFF3 `##gff-version 3` line (it is DATA,
+//! never header), the final newline or its absence, and trailing bytes.
+//!
+//! Strip is FRAMING-ONLY, exactly like the reference: it validates nothing
+//! else. A header whose checksum or metadata is garbage strips successfully;
+//! composition with `verify` (which rejects such records) is the caller's
+//! layer, as in the bridge CLI and the MP production chain. A file with no
+//! header is the identity case (succeeds, all bytes preserved); a file that
+//! is only a header yields empty output; a late prefix line after the block
+//! ends fails with the framing rule's diagnostic (R10) and, on the atomic
+//! path, nothing is returned.
+//!
+//! Compression: gzip/BGZF INPUT is decompressed by the engine (hosts never
+//! decompress, matching the reader contract). The OUTPUT is always plain
+//! decompressed bytes: strip RECOVERS THE PAYLOAD EXACTLY but does not
+//! reproduce original compressed-container bytes, and this module writes no
+//! compression at all (the reference CLI's `.gz`/`.bgz` output re-encoding is
+//! an application-layer BGZF policy, out of this slice with `combine`).
+//!
+//! Streaming: [`Engine::strip_reader`] examines at most 16 decompressed bytes
+//! for container detection (one in-flight piece is buffered transiently until
+//! that threshold crosses, then released) and retains only the framer's
+//! bounded header lines and decoder buffers — payload bytes flow through
+//! without retention. On the
+//! streaming path a late-header rejection can surface AFTER bytes were
+//! written; the error reports `written_bytes` truthfully. Callers needing the
+//! reference's all-or-nothing behavior compose `verify` first or write to a
+//! temporary file and rename — exactly how the bridge CLI achieves atomicity
+//! at the application layer; this is a documented difference in WHERE the
+//! guarantee lives, not in which inputs succeed.
+//!
+//! Paths: [`Engine::strip_path`] streams one file into another with the
+//! all-or-nothing guarantee of the reference CLI's `write_output`: the
+//! payload goes to a temporary file beside the output, which replaces the
+//! output only on success, so a rejection or failure leaves no partial or
+//! stray file and an existing output untouched. A symbolic-link output is
+//! followed to its target. It refuses an output that is the input itself
+//! (same path, hard link or symbolic link), which would otherwise be
+//! truncated before it is read, and a directory input. Two cases are written
+//! in place and are not all-or-nothing: a non-regular output (device, FIFO),
+//! and an existing output in a directory the caller cannot write.
+//!
+//! Out of scope, by design: `combine`, checksum restamping, metadata repair
+//! of any kind and serializers.
+
+use crate::Container;
+use crate::diagnostics::Code;
+use crate::engine::{Engine, EngineError, LimitKind};
+use crate::framing::{Framer, FramingError, Kind, Part};
+use crate::gzip;
+use crate::report::Diagnostic;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+/// Counters for one strip run. Payload bytes are the bytes WRITTEN (or, for
+/// the atomic path, returned): everything except the removed header lines.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StripSummary {
+    /// FHR header lines removed.
+    pub header_lines: u64,
+    /// Bytes of those removed lines (prefix, content and terminators).
+    pub header_bytes: u64,
+    /// Payload bytes preserved and emitted.
+    pub payload_bytes: u64,
+}
+
+/// Why a strip call did not produce a result.
+#[derive(Clone, Debug)]
+pub enum StripError {
+    /// The input's header framing was rejected. The diagnostic carries the
+    /// registry code (R10, R7, G1, R1 for compressed inputs, `LIMIT.*`).
+    /// `written_bytes` counts payload bytes handed to the sink before the
+    /// rejection: on the ATOMIC path they are discarded and never returned
+    /// (the guarantee is no output, not a zero counter); on the streaming
+    /// path it is the truth about what the writer already received.
+    Framing {
+        /// The framing diagnostic (boxed: `StripError` is returned from
+        /// hot paths and this keeps it pointer-sized per clippy).
+        diagnostic: Box<Diagnostic>,
+        /// Bytes already handed to the writer when the rejection happened.
+        written_bytes: u64,
+    },
+    /// A call-level failure: reader/writer I/O or an invalid container
+    /// argument (metadata containers carry no header block to strip).
+    Engine(EngineError),
+}
+
+impl From<EngineError> for StripError {
+    fn from(error: EngineError) -> StripError {
+        StripError::Engine(error)
+    }
+}
+
+impl From<std::io::Error> for StripError {
+    fn from(error: std::io::Error) -> StripError {
+        StripError::Engine(EngineError::Io {
+            message: error.to_string(),
+        })
+    }
+}
+
+impl StripError {
+    fn from_gzip(written_bytes: u64, e: gzip::PushError<StripError>) -> StripError {
+        match e {
+            gzip::PushError::Gzip(ge) => StripError::Framing {
+                diagnostic: Box::new(Diagnostic::new(ge.code, ge.message)),
+                written_bytes,
+            },
+            gzip::PushError::Sink(e) => e,
+        }
+    }
+}
+
+/// A UTF-8 byte order mark before the header block: tolerated by container
+/// sniffing, rejected by framing (R7), like the reference.
+const BOM: &[u8] = b"\xef\xbb\xbf";
+
+fn framer_for(engine: &Engine, kind: Kind) -> Framer {
+    Framer::new(
+        kind,
+        engine.limit(LimitKind::HeaderBytes).unwrap_or(u64::MAX),
+        engine.limit(LimitKind::HeaderLines).unwrap_or(u64::MAX),
+    )
+    .with_memory_limit(
+        engine
+            .limit(LimitKind::InMemoryDecompressedBytes)
+            .unwrap_or(u64::MAX),
+    )
+}
+
+enum Transport {
+    /// Two bytes decide plain versus gzip by magic, like the reader pipeline.
+    Sniff(Vec<u8>),
+    Plain,
+    Gzip(Box<gzip::Decoder>),
+}
+
+/// The strip pipeline: transport (plain/gzip) → container sniff (≤16
+/// decompressed bytes when `Auto`) → framing; each byte is delivered once.
+struct StripPump<'a, W> {
+    engine: &'a Engine,
+    #[allow(dead_code)] // recorded for diagnostics of the resolved container
+    container: Container,
+    transport: Transport,
+    detect: Option<Vec<u8>>,
+    framer: Option<Framer>,
+    summary: StripSummary,
+    written_bytes: u64,
+    io_error: Option<std::io::Error>,
+    /// Windowed mode: the decompressed input is framed in windows of this
+    /// many bytes (the last one shorter), and the writer is flushed after
+    /// each window frames cleanly. Holds the incomplete window.
+    window: Option<(usize, Vec<u8>)>,
+    writer: W,
+}
+
+impl<'a, W: Write> StripPump<'a, W> {
+    fn new(
+        engine: &'a Engine,
+        container: Container,
+        writer: W,
+    ) -> Result<StripPump<'a, W>, StripError> {
+        if !matches!(container, Container::Auto) && container.kind().is_none() {
+            return Err(StripError::Engine(EngineError::InvalidArgument {
+                message: format!(
+                    "container {} has no FAIR-bioHeaders header block to strip",
+                    container.as_str()
+                ),
+            }));
+        }
+        let explicit = container.kind();
+        Ok(StripPump {
+            engine,
+            container,
+            transport: Transport::Sniff(Vec::new()),
+            detect: if explicit.is_some() {
+                None
+            } else {
+                Some(Vec::new())
+            },
+            framer: explicit.map(|kind| framer_for(engine, kind)),
+            summary: StripSummary::default(),
+            written_bytes: 0,
+            io_error: None,
+            window: None,
+            writer,
+        })
+    }
+
+    /// One compressed-domain chunk (or EOF via `None`).
+    fn push_input(&mut self, chunk: Option<&[u8]>) -> Result<(), StripError> {
+        if self.io_error.is_some() {
+            return Ok(());
+        }
+        match &mut self.transport {
+            Transport::Sniff(buffer) => {
+                if let Some(c) = chunk {
+                    buffer.extend_from_slice(c);
+                }
+                if chunk.is_some() && buffer.len() < 2 {
+                    return Ok(());
+                }
+                let buffered = std::mem::take(buffer);
+                if buffered.starts_with(&gzip::MAGIC[..]) {
+                    let mut decoder = gzip::Decoder::new();
+                    let outcome = {
+                        let this = &mut *self;
+                        decoder.push(&buffered, &mut |piece: &[u8]| this.deliver(piece))
+                    };
+                    self.transport = Transport::Gzip(Box::new(decoder));
+                    if let Err(e) = outcome {
+                        return Err(StripError::from_gzip(self.written_bytes, e));
+                    }
+                } else {
+                    self.transport = Transport::Plain;
+                    self.deliver(&buffered)?;
+                }
+            }
+            Transport::Plain => {
+                if let Some(c) = chunk {
+                    self.deliver(c)?;
+                }
+            }
+            Transport::Gzip(_) => {
+                let Transport::Gzip(mut decoder) =
+                    std::mem::replace(&mut self.transport, Transport::Plain)
+                else {
+                    unreachable!("matched above")
+                };
+                let outcome = decoder.push(chunk.unwrap_or(&[]), &mut |piece: &[u8]| {
+                    self.deliver(piece)
+                });
+                self.transport = Transport::Gzip(decoder);
+                if let Err(e) = outcome {
+                    return Err(StripError::from_gzip(self.written_bytes, e));
+                }
+            }
+        }
+        if chunk.is_none() {
+            self.finish()?;
+        }
+        Ok(())
+    }
+
+    /// One decompressed piece; in windowed mode, gathered into whole
+    /// windows first.
+    fn deliver(&mut self, piece: &[u8]) -> Result<(), StripError> {
+        let Some((size, mut held)) = self.window.take() else {
+            return self.deliver_now(piece);
+        };
+        held.extend_from_slice(piece);
+        let mut start = 0;
+        let mut outcome = Ok(());
+        while held.len() - start >= size {
+            outcome = self
+                .deliver_now(&held[start..start + size])
+                .and_then(|()| self.window_end());
+            start += size;
+            if outcome.is_err() {
+                break;
+            }
+        }
+        held.drain(..start);
+        self.window = Some((size, held));
+        outcome
+    }
+
+    /// A window framed cleanly: the writer may use what it received.
+    fn window_end(&mut self) -> Result<(), StripError> {
+        self.writer.flush().map_err(|e| {
+            StripError::Engine(EngineError::Io {
+                message: e.to_string(),
+            })
+        })
+    }
+
+    /// One decompressed piece: the sniff buffer first, then framing.
+    fn deliver_now(&mut self, piece: &[u8]) -> Result<(), StripError> {
+        if let Some(buffer) = &mut self.detect {
+            buffer.extend_from_slice(piece);
+            if buffer.len() < 16 {
+                return Ok(());
+            }
+            let sniffed = std::mem::take(buffer);
+            self.detect = None;
+            return self.exit_detect(&sniffed);
+        }
+        self.framing(Some(piece))
+    }
+
+    fn exit_detect(&mut self, bytes: &[u8]) -> Result<(), StripError> {
+        // An empty input has no container to sniff; the identity strip (no
+        // lines, no payload) is modeled by FASTA framing of nothing.
+        let sniffed = if bytes.is_empty() {
+            Container::Fasta
+        } else {
+            let sniffed = Engine::sniff_container(bytes);
+            if sniffed.kind().is_none() {
+                return Err(StripError::Engine(EngineError::InvalidArgument {
+                    message: format!(
+                        "sniffed container {} has no FAIR-bioHeaders header block to strip",
+                        sniffed.as_str()
+                    ),
+                }));
+            }
+            sniffed
+        };
+        self.container = sniffed;
+        let kind = sniffed.kind().expect("checked above");
+        self.framer = Some(framer_for(self.engine, kind));
+        // A UTF-8 BOM before the block is rejected (R7), like the reference:
+        // sniff tolerated it for detection only.
+        if bytes.starts_with(BOM) {
+            return Err(StripError::Framing {
+                diagnostic: Box::new(Diagnostic::new(
+                    Code::R7ByteOrderMark,
+                    "FASTA/GFA files must not begin with a UTF-8 byte order mark",
+                )),
+                written_bytes: self.written_bytes,
+            });
+        }
+        self.framing(Some(bytes))
+    }
+
+    fn framing(&mut self, chunk: Option<&[u8]>) -> Result<(), StripError> {
+        if chunk.is_none() {
+            if let Some(buffered) = self.detect.take() {
+                // EOF while still under 16 sniffing bytes.
+                return self
+                    .exit_detect(&buffered)
+                    .and_then(|()| self.framing(None));
+            }
+        }
+        let Some(framer) = self.framer.as_mut() else {
+            return Ok(());
+        };
+        let writer = &mut self.writer;
+        let summary = &mut self.summary;
+        let written = &mut self.written_bytes;
+        let io_error = &mut self.io_error;
+        let push = framer.push(chunk, &mut |part| match part {
+            Part::Header(line, _number) => {
+                summary.header_lines += 1;
+                summary.header_bytes += line.len() as u64;
+            }
+            Part::Data(bytes) => {
+                if io_error.is_none() {
+                    if let Err(e) = writer.write_all(bytes) {
+                        *io_error = Some(e);
+                    } else {
+                        *written += bytes.len() as u64;
+                    }
+                }
+                summary.payload_bytes += bytes.len() as u64;
+            }
+            Part::End => {}
+        });
+        if let Some(error) = self.io_error.take() {
+            return Err(StripError::Engine(EngineError::Io {
+                message: error.to_string(),
+            }));
+        }
+        if let Err(error) = push {
+            let FramingError {
+                code,
+                message,
+                line,
+            } = error;
+            let mut diagnostic = Diagnostic::new(code, message);
+            if let Some(line) = line {
+                diagnostic = diagnostic.at_line(line);
+            }
+            return Err(StripError::Framing {
+                diagnostic: Box::new(diagnostic),
+                written_bytes: self.written_bytes,
+            });
+        }
+        Ok(())
+    }
+
+    fn finish(&mut self) -> Result<(), StripError> {
+        if let Transport::Gzip(decoder) = &mut self.transport {
+            if let Err(ge) = decoder.finish() {
+                return Err(StripError::Framing {
+                    diagnostic: Box::new(Diagnostic::new(ge.code, ge.message)),
+                    written_bytes: self.written_bytes,
+                });
+            }
+        }
+        if let Some((_, held)) = self.window.take() {
+            self.deliver_now(&held)?;
+            self.framing(None)?;
+            return self.window_end();
+        }
+        self.framing(None)
+    }
+
+    fn summary(&self) -> StripSummary {
+        self.summary
+    }
+
+    fn into_writer(self) -> W {
+        self.writer
+    }
+}
+
+impl Engine {
+    /// Strip the header block from `input`, all-or-nothing: on framing
+    /// rejection no payload is returned. The input may be gzip/BGZF; the
+    /// result is the plain decompressed payload minus header lines.
+    ///
+    /// `Container::Auto` sniffs content (never a file name); explicit
+    /// `Fasta`/`Gfa`/`Gff3`/`FhpFasta` are honored; metadata containers are
+    /// an invalid argument. Never panics across FFI.
+    pub fn strip_bytes(
+        &self,
+        container: Container,
+        input: &[u8],
+    ) -> Result<(Vec<u8>, StripSummary), StripError> {
+        crate::engine::guard(|| {
+            let mut pump = StripPump::new(self, container, Vec::new())?;
+            pump.push_input(Some(input))?;
+            pump.push_input(None)?;
+            let summary = pump.summary();
+            Ok((pump.into_writer(), summary))
+        })
+    }
+
+    /// Streaming strip: reads `reader` to end and writes the payload to
+    /// `writer` without retaining it. Framing rejection mid-payload reports
+    /// [`StripError::Framing`] with the bytes already written — see the
+    /// module documentation for the atomicity contract split.
+    pub fn strip_reader<R: Read, W: Write>(
+        &self,
+        container: Container,
+        reader: R,
+        writer: W,
+    ) -> Result<StripSummary, StripError> {
+        self.strip_reader_windows(container, reader, writer, None)
+    }
+
+    /// [`Engine::strip_reader`], optionally framing the decompressed input
+    /// in windows of `window` bytes, as the reference reads it
+    /// (`read_chunks`, 1 MiB): the writer is flushed after each window
+    /// frames cleanly, so a writer that only acts on flush never sees data
+    /// from a window that holds a framing error (a late header line).
+    pub(crate) fn strip_reader_windows<R: Read, W: Write>(
+        &self,
+        container: Container,
+        mut reader: R,
+        writer: W,
+        window: Option<usize>,
+    ) -> Result<StripSummary, StripError> {
+        crate::engine::guard(|| {
+            let mut pump = StripPump::new(self, container, writer)?;
+            pump.window = window.map(|size| (size, Vec::new()));
+            let mut buffer = vec![0u8; 1 << 16];
+            loop {
+                let read = reader.read(&mut buffer).map_err(|e| EngineError::Io {
+                    message: e.to_string(),
+                })?;
+                if read == 0 {
+                    break;
+                }
+                pump.push_input(Some(&buffer[..read]))?;
+            }
+            pump.push_input(None)?;
+            let summary = pump.summary();
+            pump.into_writer().flush()?;
+            Ok(summary)
+        })
+    }
+
+    /// Strip the file at `input` into the file at `output`, all-or-nothing.
+    ///
+    /// A symbolic-link `output` (even a dangling one) is followed to its
+    /// final target, which is what gets written; the link is kept. The
+    /// payload is streamed into a temporary file in that target's directory
+    /// that replaces it (keeping an existing output's permissions, not its
+    /// owner) only on success, so writing needs write access to that
+    /// directory; other hard links to an existing output keep the old
+    /// content. On a framing rejection or any failure the temporary file is
+    /// removed and the output is untouched; a rejection then reports
+    /// `written_bytes == 0`.
+    ///
+    /// Written in place instead, and therefore NOT all-or-nothing (a
+    /// rejection reports the bytes already written): an existing output that
+    /// is not a regular file (a device or FIFO, such as `/dev/null`, as the
+    /// reference does; a FIFO with no reader blocks until one opens it), and
+    /// an existing regular output whose directory is not writable. Refused before anything is created, as
+    /// [`EngineError::InvalidArgument`]: an output that is the input itself
+    /// (same path, hard link or symbolic link), a directory input, and a
+    /// metadata container.
+    pub fn strip_path(
+        &self,
+        container: Container,
+        input: &Path,
+        output: &Path,
+    ) -> Result<StripSummary, StripError> {
+        crate::engine::guard(|| self.strip_path_inner(container, input, output))
+    }
+
+    fn strip_path_inner(
+        &self,
+        container: Container,
+        input: &Path,
+        output: &Path,
+    ) -> Result<StripSummary, StripError> {
+        if !matches!(container, Container::Auto) && container.kind().is_none() {
+            return Err(StripError::Engine(EngineError::InvalidArgument {
+                message: format!(
+                    "container {} has no FAIR-bioHeaders header block to strip",
+                    container.as_str()
+                ),
+            }));
+        }
+        let source = std::fs::metadata(input)?;
+        if source.is_dir() {
+            return Err(invalid(format!("input {} is a directory", input.display())));
+        }
+        // A descriptor path (/dev/stdout, /dev/fd/N, /proc/self/fd/N) is
+        // written in place in append mode even when it resolves to a
+        // regular file (a redirected stream): replacing that file would drop
+        // what was already written to it and break `>>`.
+        if descriptor_path(output) {
+            if let Ok(meta) = std::fs::metadata(output) {
+                if same_file(input, &source, output, &meta) {
+                    return Err(invalid(format!(
+                        "output {} is the input file; it would be truncated before it is read",
+                        output.display()
+                    )));
+                }
+            }
+            let writer = open_descriptor(output).map_err(StripError::Engine)?;
+            let reader = std::fs::File::open(input)?;
+            return self.strip_reader(container, reader, std::io::BufWriter::new(writer));
+        }
+        // Stat the path as given first, following links like open() does.
+        // An existing non-regular file (a device, FIFO or pipe, including
+        // "magic" links such as /dev/stdout or /proc/self/fd/N whose link
+        // text names no real path) is written through the original path.
+        match std::fs::metadata(output) {
+            Ok(meta) => {
+                if same_file(input, &source, output, &meta) {
+                    return Err(invalid(format!(
+                        "output {} is the input file; it would be truncated before it is read",
+                        output.display()
+                    )));
+                }
+                if !meta.is_file() {
+                    let reader = std::fs::File::open(input)?;
+                    let writer = std::fs::OpenOptions::new().write(true).open(output)?;
+                    return self.strip_reader(container, reader, std::io::BufWriter::new(writer));
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        // A regular or missing target: follow a symbolic-link output (even a
+        // dangling one) to its final target, so the link is kept and its
+        // target is what gets replaced.
+        let resolved = resolve_symlinks(output)?;
+        let output = resolved.as_path();
+        let existing = match std::fs::metadata(output) {
+            Ok(meta) => Some(meta),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
+        if let Some(meta) = &existing {
+            if same_file(input, &source, output, meta) {
+                return Err(invalid(format!(
+                    "output {} is the input file; it would be truncated before it is read",
+                    output.display()
+                )));
+            }
+            if !meta.is_file() {
+                // A device or FIFO: written directly, like the reference.
+                let reader = std::fs::File::open(input)?;
+                let writer = std::fs::OpenOptions::new().write(true).open(output)?;
+                return self.strip_reader(container, reader, std::io::BufWriter::new(writer));
+            }
+        }
+        let reader = std::fs::File::open(input)?;
+        let (temporary, file) = match temporary_beside(output) {
+            Ok(created) => created,
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && existing.is_some() => {
+                // The directory is not writable but the existing output may
+                // be: write it in place. This one case is NOT all-or-nothing
+                // (a rejection leaves the bytes written, counted in
+                // written_bytes).
+                let writer = std::fs::OpenOptions::new()
+                    .write(true)
+                    .truncate(true)
+                    .open(output)?;
+                return self.strip_reader(container, reader, std::io::BufWriter::new(writer));
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let cleanup = Cleanup(Some(temporary.clone()));
+        if let Some(meta) = &existing {
+            file.set_permissions(meta.permissions())?;
+        }
+        let mut writer = std::io::BufWriter::new(file);
+        let result = self.strip_reader(container, reader, &mut writer);
+        let summary = match result {
+            Ok(summary) => summary,
+            Err(StripError::Framing { diagnostic, .. }) => {
+                return Err(StripError::Framing {
+                    diagnostic,
+                    written_bytes: 0,
+                });
+            }
+            Err(e) => return Err(e),
+        };
+        let file = writer.into_inner().map_err(|e| e.into_error())?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&temporary, output)?;
+        cleanup.disarm();
+        Ok(summary)
+    }
+}
+
+/// The descriptor number `path` names on Unix: `/dev/stdout` (1),
+/// `/dev/stderr` (2), `/dev/fd/N` and `/proc/self/fd/N`; None otherwise.
+fn descriptor_number(path: &Path) -> Option<u32> {
+    if !cfg!(unix) {
+        return None;
+    }
+    let text = path.to_str()?;
+    match text {
+        "/dev/stdout" => return Some(1),
+        "/dev/stderr" => return Some(2),
+        _ => {}
+    }
+    let rest = text
+        .strip_prefix("/dev/fd/")
+        .or_else(|| text.strip_prefix("/proc/self/fd/"))?;
+    if rest.is_empty() || !rest.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    rest.parse().ok()
+}
+
+/// Whether `path` names an already-open descriptor or standard stream
+/// (`/dev/stdout`, `/dev/stderr`, `/dev/fd/N`, `/proc/self/fd/N`) on Unix.
+/// Such an output is never resolved and replaced, even when it is a
+/// redirected regular file (`cmd > file` or `cmd >> file`).
+///
+/// For a number other than standard output (1) or error (2) this holds only
+/// when the descriptor is a regular file, which is where a file position
+/// matters (and the write is refused, see [`open_descriptor`]); a pipe,
+/// terminal or device behind it is an ordinary non-regular output, written
+/// in place through the path.
+pub(crate) fn descriptor_path(path: &Path) -> bool {
+    match descriptor_number(path) {
+        Some(1 | 2) => true,
+        Some(_) => std::fs::metadata(path).is_ok_and(|m| m.is_file()),
+        None => false,
+    }
+}
+
+/// Open a [`descriptor_path`] for writing. Standard output (1) and
+/// standard error (2) are written through a duplicate of the process's own
+/// descriptor, so the bytes land at its current position with its flags
+/// (`>` and `>>` alike) and later writes to it continue after them. Any
+/// other descriptor naming a regular file is refused: duplicating an arbitrary descriptor number
+/// needs `unsafe` (forbidden in this crate), and reopening the path would
+/// give a new file position that the caller's descriptor does not see, so
+/// its next write would overwrite the output. Hosts pass a file object or
+/// the file's own path instead (the Python binding duplicates the
+/// descriptor itself).
+pub(crate) fn open_descriptor(path: &Path) -> Result<std::fs::File, EngineError> {
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsFd;
+        let dup = |r: std::io::Result<std::os::fd::OwnedFd>| {
+            r.map(std::fs::File::from).map_err(|e| EngineError::Io {
+                message: format!("{}: {e}", path.display()),
+            })
+        };
+        match descriptor_number(path) {
+            Some(1) => return dup(std::io::stdout().as_fd().try_clone_to_owned()),
+            Some(2) => return dup(std::io::stderr().as_fd().try_clone_to_owned()),
+            _ => {}
+        }
+    }
+    Err(EngineError::InvalidArgument {
+        message: format!(
+            "output {} names a descriptor other than standard output or error \
+             that is a regular file; the engine cannot write through it without \
+             losing its file position (give the file's own path, or a file object)",
+            path.display()
+        ),
+    })
+}
+
+/// `path` with every symbolic link in its final component followed, even
+/// when the last target does not exist yet (at most 40 links, like the
+/// kernel's limit), mirroring Python's `os.path.realpath` for that component.
+pub(crate) fn resolve_symlinks(path: &Path) -> std::io::Result<PathBuf> {
+    let mut current = path.to_path_buf();
+    for _ in 0..40 {
+        match std::fs::symlink_metadata(&current) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                let target = std::fs::read_link(&current)?;
+                current = match current.parent() {
+                    Some(parent) if target.is_relative() => parent.join(target),
+                    _ => target,
+                };
+            }
+            _ => return Ok(current),
+        }
+    }
+    Err(std::io::Error::other(format!(
+        "too many levels of symbolic links: {}",
+        path.display()
+    )))
+}
+
+fn invalid(message: String) -> StripError {
+    StripError::Engine(EngineError::InvalidArgument { message })
+}
+
+/// Whether `output` names the same file as `input` (also through a hard or
+/// symbolic link). Unix compares device and inode. Elsewhere the canonical
+/// paths are compared, and, for hard links that canonicalization cannot see,
+/// size and timestamps (a false match refuses a distinct file, never the
+/// reverse).
+pub(crate) fn same_file(
+    input: &Path,
+    a: &std::fs::Metadata,
+    output: &Path,
+    b: &std::fs::Metadata,
+) -> bool {
+    #[cfg(unix)]
+    {
+        let _ = (input, output);
+        use std::os::unix::fs::MetadataExt;
+        a.dev() == b.dev() && a.ino() == b.ino()
+    }
+    #[cfg(not(unix))]
+    {
+        if let (Ok(x), Ok(y)) = (input.canonicalize(), output.canonicalize()) {
+            if x == y {
+                return true;
+            }
+        }
+        a.is_file()
+            && b.is_file()
+            && a.len() == b.len()
+            && a.modified().ok() == b.modified().ok()
+            && a.created().ok() == b.created().ok()
+    }
+}
+
+/// A new, exclusively created temporary file in `output`'s directory.
+pub(crate) fn temporary_beside(output: &Path) -> std::io::Result<(PathBuf, std::fs::File)> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let directory = match output.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    // Keep the temporary name well inside NAME_MAX (255 bytes) whatever the
+    // output's name: at most 64 characters of it (up to 256 bytes of UTF-8 is
+    // too much, so also cap the bytes at a character boundary).
+    let full = output
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "output".into());
+    let mut name = String::new();
+    for ch in full.chars().take(64) {
+        if name.len() + ch.len_utf8() > 128 {
+            break;
+        }
+        name.push(ch);
+    }
+    loop {
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let path = directory.join(format!(".{name}.{}.{n}.fhstrip.tmp", std::process::id()));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(file) => return Ok((path, file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            // Name the output (what the caller asked for), not the
+            // temporary file; the kind is kept for the callers' fallbacks.
+            Err(e) => {
+                return Err(std::io::Error::new(
+                    e.kind(),
+                    format!("{}: {e}", output.display()),
+                ));
+            }
+        }
+    }
+}
+
+/// Removes the temporary file unless disarmed (also on panic unwinding).
+pub(crate) struct Cleanup(pub(crate) Option<PathBuf>);
+
+impl Cleanup {
+    pub(crate) fn disarm(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}

@@ -1,0 +1,26 @@
+# Generated from Makevars.win.in by ./configure.win (@...@ substitutions).
+# Hand-edit Makevars.win.in, not this file.
+#
+# R #28 review finding 2/3: the archive path, the cargo --target flag and the
+# Windows import libraries are all fixed here from the VALIDATED toolchain;
+# configure.win rejects MSVC-only installations that cannot produce the GNU
+# artefact R links. The extracted vendor tree is removed after the build, as
+# on Unix. NOTE: no Windows runner exists in this repository's CI yet, so this
+# path is code-complete but NOT_RUN — R #29 packaging owns first actual
+# Windows build qualification before any support claim.
+
+RUST_CARGO = @CARGO@
+RUST_STATLIB = rust/target/@RUST_TRIPLE_SUB@release/libfbh_r_digest.a
+PKG_LIBS = -lz -Wl,--whole-archive $(RUST_STATLIB) -Wl,--no-whole-archive @RUST_SYS_LIBS@
+
+all: $(SHLIB)
+
+$(SHLIB): $(RUST_STATLIB)
+
+$(RUST_STATLIB): rust/src/lib.rs rust/Cargo.toml rust/Cargo.lock rust/vendor.tar.xz
+	@test -f rust/vendor.tar.xz || { echo "ERROR: rust/vendor.tar.xz is missing from this build tree"; exit 1; }
+	@test -d rust/vendor || { cd rust && tar xJf vendor.tar.xz; }
+	cd rust && CARGO_NET_OFFLINE=true "$(RUST_CARGO)" build --release --offline --locked @RUST_TARGET_FLAG@ --target-dir target && rm -rf vendor
+
+clean:
+	rm -rf rust/target rust/vendor

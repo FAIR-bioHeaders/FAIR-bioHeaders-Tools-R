@@ -316,6 +316,13 @@ static const R_CallMethodDef bh_calls[] = {
 
 void R_init_FAIRbioHeadersTools(DllInfo *dll) {
   R_registerRoutines(dll, NULL, bh_calls, NULL, NULL);
-  R_useDynamicSymbols(dll, FALSE);
+  /* Dynamic lookup is enabled ONLY so the extendr lane's exported `wrap__*`
+   * entry points (R #28, linked from the Rust static library, which cannot
+   * join this compiled translation unit's registration table) are resolvable
+   * via getNativeSymbolInfo at load. R_forceSymbols(TRUE) below still refuses
+   * every .Call/.External made by NAME — registered or not — so this does not
+   * loosen the package's own call discipline; all wrap__ use sites pass
+   * pre-resolved symbol objects (R/rust.R), which R CMD check verifies. */
+  R_useDynamicSymbols(dll, TRUE);
   R_forceSymbols(dll, TRUE);
 }

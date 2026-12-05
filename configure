@@ -1,0 +1,53 @@
+#!/bin/sh
+# Locate the Rust toolchain for src/rust (Tools-R #28 extendr lane).
+# Fails loudly; never installs, downloads or fetches anything.
+set -e
+
+CARGO_FOUND=""
+for c in "${CARGO:-}" "$(command -v cargo 2>/dev/null || true)" \
+         "$HOME/.cargo/bin/cargo" /opt/homebrew/bin/cargo /usr/local/bin/cargo \
+         /usr/bin/cargo; do
+  if [ -n "$c" ] && [ -x "$c" ]; then CARGO_FOUND="$c"; break; fi
+done
+if [ -z "$CARGO_FOUND" ]; then
+  echo "ERROR: 'cargo' (Rust) was not found. Building this package from source" >&2
+  echo "requires a Rust toolchain >= 1.85 (see DESCRIPTION SystemRequirements)." >&2
+  echo "Install it from https://rustup.rs or your distribution, then re-run" >&2
+  echo "R CMD INSTALL. This configure script will not install Rust for you." >&2
+  exit 1
+fi
+
+RUSTC_FOUND=""
+if [ -n "${RUSTC:-}" ] && [ -x "${RUSTC}" ]; then
+  RUSTC_FOUND="${RUSTC}"
+elif command -v rustc >/dev/null 2>&1; then
+  RUSTC_FOUND="$(command -v rustc)"
+elif [ -x "${CARGO_FOUND%/*}/rustc" ]; then
+  RUSTC_FOUND="${CARGO_FOUND%/*}/rustc"
+fi
+if [ -z "$RUSTC_FOUND" ]; then
+  echo "ERROR: 'rustc' was not found next to '$CARGO_FOUND'." >&2
+  exit 1
+fi
+
+RUST_MINOR="$("$RUSTC_FOUND" -vV | sed -n 's/^release: 1\.\([0-9][0-9]*\).*/\1/p')"
+if [ -z "$RUST_MINOR" ]; then
+  echo "ERROR: cannot parse the rustc version from '$RUSTC_FOUND'." >&2
+  exit 1
+fi
+if [ "$RUST_MINOR" -lt 85 ]; then
+  echo "ERROR: rustc 1.$RUST_MINOR is below the required MSRV 1.85" >&2
+  echo "(edition 2024 + the pinned engine crate). Upgrade Rust and retry." >&2
+  exit 1
+fi
+
+echo "Found cargo:   $CARGO_FOUND ($("$CARGO_FOUND" -V))"
+echo "Found rustc:   $RUSTC_FOUND ($("$RUSTC_FOUND" -V)); MSRV 1.85 OK"
+
+STAT="rust/target/release/libfbh_r_digest.a"
+case "$(uname -s)" in
+  Darwin) RL="-Wl,-force_load,${STAT}" ;;
+  *)      RL="-Wl,--whole-archive ${STAT} -Wl,--no-whole-archive" ;;
+esac
+sed -e "s|@CARGO@|${CARGO_FOUND}|" -e "s|@RUST_LINK@|${RL}|" src/Makevars.in > src/Makevars
+echo "Wrote src/Makevars"

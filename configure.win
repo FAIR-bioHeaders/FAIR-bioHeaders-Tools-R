@@ -1,0 +1,61 @@
+#!/bin/sh
+# Windows: locate cargo/rustc, validate an Rtools-compatible (x86_64-pc-windows-gnu)
+# build target, and write src/Makevars.win. Fails clearly; never installs.
+set -e
+
+CARGO_FOUND=""
+if [ -n "${CARGO:-}" ] && command -v "${CARGO}" >/dev/null 2>&1; then
+  CARGO_FOUND="$(command -v "${CARGO}")"
+elif command -v cargo >/dev/null 2>&1; then
+  CARGO_FOUND="$(command -v cargo)"
+fi
+[ -n "$CARGO_FOUND" ] || { echo "ERROR: cargo (Rust >= 1.85) must be on PATH to build this package (see DESCRIPTION SystemRequirements)." >&2; exit 1; }
+
+RUSTC_FOUND="${CARGO_FOUND%/*}/rustc"
+command -v rustc >/dev/null 2>&1 && RUSTC_FOUND="$(command -v rustc)"
+[ -x "$RUSTC_FOUND" ] || RUSTC_FOUND="$(command -v rustc)"
+RV="$("$RUSTC_FOUND" -vV | sed -n 's/^release: 1\.\([0-9][0-9]*\).*/\1/p')"
+[ -n "$RV" ] && [ "$RV" -ge 85 ] || { echo "ERROR: rustc 1.${RV:-unknown} is below MSRV 1.85." >&2; exit 1; }
+
+HOST="$("$RUSTC_FOUND" -vV | sed -n 's/^host: //p')"
+case "$HOST" in
+  x86_64-pc-windows-gnu)
+    # Pin even a GNU host explicitly: CARGO_BUILD_TARGET must not override it.
+    RUST_TRIPLE_SUB="x86_64-pc-windows-gnu/"
+    RUST_TARGET_FLAG="--target x86_64-pc-windows-gnu"
+    ;;
+  x86_64-pc-windows-msvc)
+    # An MSVC-host rustc can still emit the GNU artefact R links against, but
+    # ONLY if the windows-gnu target is actually installed; otherwise refuse
+    # at configure time rather than produce an unusable .lib (R #28 review
+    # finding 2).
+    if command -v rustup >/dev/null 2>&1 && \
+       rustup target list --installed 2>/dev/null | grep -qx "x86_64-pc-windows-gnu"; then
+      RUST_TRIPLE_SUB="x86_64-pc-windows-gnu/"
+      RUST_TARGET_FLAG="--target x86_64-pc-windows-gnu"
+    else
+      echo "ERROR: this Rust installation targets '$HOST' (MSVC) and cannot" >&2
+      echo "produce the GNU static library R links against on Windows." >&2
+      echo "Install the Rtools-compatible target first (maintainer decision," >&2
+      echo "R #29 packaging): rustup target add x86_64-pc-windows-gnu" >&2
+      exit 1
+    fi
+    ;;
+  *)
+    echo "ERROR: unsupported Windows Rust host triple '$HOST'; expected an" >&2
+    echo "x86_64-pc-windows-gnu (Rtools-compatible) toolchain or MSVC host" >&2
+    echo "with the windows-gnu target installed." >&2
+    exit 1
+    ;;
+esac
+
+# Import libraries Rust's std references when statically linked into a Windows
+# DLL (kernel/ntdll always; crypto/entropy/registry paths as below).
+RUST_SYS_LIBS="-ladvapi32 -lbcrypt -luserenv -lws2_32 -lkernel32 -lntdll"
+
+sed -e "s|@CARGO@|${CARGO_FOUND}|" \
+    -e "s|@RUST_TRIPLE_SUB@|${RUST_TRIPLE_SUB}|" \
+    -e "s|@RUST_TARGET_FLAG@|${RUST_TARGET_FLAG}|" \
+    -e "s|@RUST_SYS_LIBS@|${RUST_SYS_LIBS}|" \
+    src/Makevars.win.in > src/Makevars.win
+echo "configure.win: host=$HOST target='${RUST_TARGET_FLAG:-default}' MSRV OK"
