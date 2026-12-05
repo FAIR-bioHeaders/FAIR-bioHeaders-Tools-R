@@ -1,0 +1,4 @@
+#!/bin/sh
+# configure generated src/Makevars; the Rust build keeps no in-tree temporaries
+# (vendor/ is removed by the Makevars rule). Drop the generated file.
+rm -f src/Makevars src/Makevars.win

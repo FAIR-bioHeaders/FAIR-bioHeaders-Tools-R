@@ -4,8 +4,10 @@ Version: 0.1.0
 Authors@R: person("FAIR-bioHeaders-Tools contributors", email = "molik@fhref.org",
     role = c("aut", "cre"))
 Description: Reads, verifies and validates FAIR-bioHeaders file-bound metadata
-    (docs/FORMAT.md): a vendored FIPS 180-4 SHA-512/256 implementation produces
-    the file checksum, header YAML is parsed with rule-exact byte-line semantics,
+    (docs/FORMAT.md): the file checksum (FIPS 180-4 SHA-512/256) is computed by
+    the shared FAIR-bioHeaders Rust core, vendored at an immutable engine tag
+    and reached through a thin 'extendr' adapter (no fallback); header YAML is
+    parsed with rule-exact byte-line semantics,
     and the released FHR, FHP and FHGFF3 contracts are validated as JSON Schema
     draft/2020-12 with asserted formats, through 'jsonvalidate' and its 'ajv'
     engine, which runs in the V8 JavaScript engine.
@@ -22,9 +24,11 @@ Imports:
 Suggests:
     testthat (>= 3.0.0),
     withr
-SystemRequirements: C99 (the vendored SHA-512/256 core in src/); zlib
-    (the strict gzip reader in src/gz.c); a C compiler is required to build
-    this package from source
+SystemRequirements: C99 (the vendored plain-SHA-512/stream core in src/);
+    zlib (the strict gzip reader in src/gz.c); Cargo (Rust's package manager)
+    and rustc >= 1.85 (the shared-engine digest lane in src/rust, built
+    offline from vendored sources); a C compiler is required to build this
+    package from source
 NeedsCompilation: yes
 Config/testthat/edition: 3
 Roxygen: list(markdown = TRUE)

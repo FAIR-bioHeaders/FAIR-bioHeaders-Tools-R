@@ -1,0 +1,12 @@
+#!/bin/sh
+# Windows: locate cargo (PATH or rustup default), verify MSRV, write Makevars.
+set -e
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "ERROR: cargo (Rust >= 1.85) must be on PATH to build this package." >&2
+  exit 1
+fi
+RV=$(cargo -V | sed -n 's/^cargo \([0-9]*\)\.\([0-9]*\).*/\2/p')
+if [ "${RV:-0}" -lt 85 ]; then echo "ERROR: Rust 1.$RV < required MSRV 1.85" >&2; exit 1; fi
+CARGO_FOUND=$(command -v cargo)
+sed -e "s|@CARGO@|${CARGO_FOUND}|" -e "s|@RUST_LINK@|-Wl,--whole-archive rust/target/release/libfbh_r_digest.a -Wl,--no-whole-archive|" src/Makevars.win.in > src/Makevars.win
+echo "configure.win: $CARGO_FOUND (MSRV OK)"

@@ -1,0 +1,47 @@
+{
+  "engine": {
+    "repository": "FAIR-bioHeaders/FAIR-bioHeaders-Tools",
+    "tag": "core-v0.4.0",
+    "commit": "23c2ccd198e709fbb948fc013074647234409766",
+    "crates_vendored": [
+      "fair-bioheaders-tools",
+      "fair-bioheaders-tools-bundles"
+    ],
+    "engine_tree_sha256_sorted_paths": "902396cc820a243531cd16f9120aab50a2957e99a0a1069c3bc16cbbe05b9864",
+    "note": "Immutable engine source copy from the core-v0.4.0 tag; the two engine crates and the workspace root are vendored verbatim except the workspace members list is narrowed to the two path crates used by this binding (no CAPI/Python crates). Never edited here.",
+    "files": [
+      {
+        "file": "crates/fair-bioheaders-tools/src/checksum.rs",
+        "sha256": "174f4a8aa04de655bf357a04ffae55abd24e3dffb92aa07571b6b586ee806bac",
+        "source": "git archive <tag> -- crates/fair-bioheaders-tools/src/checksum.rs"
+      },
+      {
+        "file": "crates/fair-bioheaders-tools/src/lib.rs",
+        "sha256": "5c9227dd5f6e50c4fd5f938a1796c5a90829c8637b3366d7ce6acd4344678cfa",
+        "source": "git archive <tag> -- crates/fair-bioheaders-tools/src/lib.rs"
+      },
+      {
+        "file": "crates/fair-bioheaders-tools/Cargo.toml",
+        "sha256": "7b421f9f336f0b8ca82d6c3e5e5cd9d5c13d93b0bd6d3f497ad276fd85d9a692",
+        "source": "git archive <tag> -- crates/fair-bioheaders-tools/Cargo.toml"
+      },
+      {
+        "file": "crates/fair-bioheaders-tools-bundles/data/bundle.json",
+        "sha256": "e4069b5663d5922eb8e4cbe76bff09300fd4cd9a8390776ff36e61d49d14724b",
+        "source": "git archive <tag> -- crates/fair-bioheaders-tools-bundles/data/bundle.json"
+      }
+    ]
+  },
+  "registry": {
+    "vendor_archive": "vendor.tar.xz",
+    "vendor_archive_sha256": "7b864803b0f696cb4b470224bf3180df32c00167c6ae9a57a24c91143954a15d",
+    "cargo_lock_sha256": "a9566810744a6f32d3df338b9ba957437d2d9be0d9a9c80bf4db1d2dfd3ef54a",
+    "extendr_api": "0.9.0",
+    "generator": "cargo vendor --locked (Rust 1.85 toolchain), archived with tar cJf"
+  },
+  "toolchain": {
+    "rust_msrv": "1.85",
+    "verified_rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "scope": "One public operation: SHA-512/256 digest (raw/hex/b64) via the shared engine, plus a backend probe. No fallback to the C core for this operation."
+}

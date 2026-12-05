@@ -1,0 +1,31 @@
+# Generated from Makevars.in by ./configure (the @CARGO@ substitution).
+# Hand-edit Makevars.in, not this file.
+
+RUST_CARGO = @CARGO@
+RUST_STATLIB = rust/target/release/libfbh_r_digest.a
+
+# The Rust staticlib's symbols are referenced only from R (via
+# getNativeSymbolInfo), never from the C objects, so the linker would
+# dead-strip them from the archive. Force-load the whole archive; otherwise
+# the platform-appropriate archive flags keep every extendr entry point in
+# the shared object (the .onLoad probe refuses to load a stripped build).
+ifeq (@RUST_LINK_STYLE@,macforce)
+RUST_LINK := -Wl,-force_load,$(RUST_STATLIB)
+else
+RUST_LINK := -Wl,--whole-archive $(RUST_STATLIB) -Wl,--no-whole-archive
+endif
+PKG_LIBS = -lz $(RUST_LINK)
+
+all: $(SHLIB)
+
+# The engine staticlib is linked into $(SHLIB); cargo builds it offline from the
+# vendored crate archive + vendored engine sources (see rust/PROVENANCE-RUST.json).
+$(SHLIB): $(RUST_STATLIB)
+
+$(RUST_STATLIB): rust/src/lib.rs rust/Cargo.toml rust/Cargo.lock rust/vendor.tar.xz
+	@test -f rust/vendor.tar.xz || { echo "ERROR: rust/vendor.tar.xz is missing from this build tree"; exit 1; }
+	@test -d rust/vendor || { cd rust && tar xJf vendor.tar.xz; }
+	cd rust && CARGO_NET_OFFLINE=true "$(RUST_CARGO)" build --release --offline --locked --target-dir target
+
+clean:
+	rm -rf rust/target rust/vendor

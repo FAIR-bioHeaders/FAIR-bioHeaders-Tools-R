@@ -31,7 +31,40 @@ failure mode the design below exists to make impossible.
 | `jsonvalidate`'s V8 engine (hash inside V8) | possible | rejected: couples the file checksum to the lifetime and internals of a transitive hard dependency, untestable apart from the schema layer, and V8's `crypto.subtle` support is async - it does not fit `.Call`-style sync use or streaming |
 | **vendored FIPS 180-4 core in `src/`** | yes | **chosen** |
 
-## The chosen route: vendored C core (`src/sha512.c`, `src/entry.c`, `src/scan.c`)
+## The Rust lane (Tools-R #28, 2026-12-04): the shared engine now computes the checksum
+
+The SHA-512/256 **one-shot digest** (`bh_sha512_256()` in all three encodings, and
+therefore `bh_sha512_256_b64()`) is now computed by the shared FAIR-bioHeaders Rust
+core — `fair-bioheaders-tools::checksum::sha512_256_base64`, the same engine the
+Python/Rust federation ships — reached through a thin **extendr** adapter under
+`src/rust/` (maintainer decision 7 on R #28: extendr, not the C ABI; the adapter
+converts values only and contains no FH* logic). The engine crate is vendored
+verbatim from the immutable tag `core-v0.4.0` and the whole Rust dependency set
+builds **offline** from `src/rust/vendor.tar.xz`; exact digests and the generation
+commands are in `src/rust/PROVENANCE-RUST.json`, and the acceptance test suite
+re-checks them (`test-rust-digest.R`).
+
+The load-time discipline is unchanged in kind and stronger in reach: `.onLoad`
+still runs the vendored C self-test for the code that remains C, and now also
+resolves every extendr entry point and runs a **linked-engine probe digest of a
+fixed message containing an embedded NUL** through Rust, compared against the
+value independently produced by `openssl dgst -sha512-256` and Python `hashlib`
+(`Nb20OjIsPjYdc/VybIo3Uv6BQ0KZsg23Q75LkRPoVaQ=`, computed 2026-12-04). A missing,
+stripped or mislinked Rust library means the package refuses to load; the
+sha512-256 algorithm number is no longer passed to `C_digest` anywhere, so no
+silent legacy fallback is reachable for this operation (asserted structurally in
+the tests, and the differential against the retained C implementation is
+supplemental, not the acceptance).
+
+**Still on the vendored C core (remaining #28 cutover, deliberately unchanged
+here):** plain SHA-512 (`bh_sha512`), the incremental stream API
+(`bh_digest_stream*`) and its rule-R10 line scan, the strict gzip reader
+(`src/gz.c`), and the framing/YAML paths in `R/read.R` that feed the streams —
+each will move to the engine on its own reviewed slice while the `bh_*` API and
+byte semantics stay. Supporting-precision policy is untouched (Decision 9/12:
+the 2^53−1 C1 limit remains R-side structured behaviour).
+
+## The original route (2026-11-14): vendored C core (`src/sha512.c`, `src/entry.c`, `src/scan.c`)
 
 Reasons, against the alternatives in the same table:
 

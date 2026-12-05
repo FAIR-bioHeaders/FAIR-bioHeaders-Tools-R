@@ -11,3 +11,7 @@ src/*.so
 # local scratch
 taskcheck*/
 .Rproj.user/
+src/Makevars
+src/Makevars.win
+src/rust/vendor/
+src/rust/target/
