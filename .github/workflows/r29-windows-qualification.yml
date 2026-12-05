@@ -44,9 +44,7 @@ jobs:
           "Build: $((Get-CimInstance Win32_OperatingSystem).BuildNumber)"
           "Arch: $env:PROCESSOR_ARCHITECTURE"
           uname -a || true
-          rustc -vV
-          cargo -V
-          rustup target list --installed
+          # The R probe records Rust identities after installing the pinned toolchain.
 
       - uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
         with:
