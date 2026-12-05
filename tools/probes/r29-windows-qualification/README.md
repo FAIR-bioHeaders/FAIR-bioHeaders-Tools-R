@@ -48,6 +48,23 @@ execution receipt.
 
 **Known residual gap:** GitHub's `windows-latest` image is the only Windows
 runner available to agents here; it is a native (non-emulated) AMD64
-environment with the standard R + Rtools44 + rustup stack. If a specific
+environment with the runner-selected R/Rtools + rustup stack (Rtools45 in the
+preserved receipt; current versions are recorded, not assumed). If a specific
 Rtool version or machine-class qualification beyond that image is required,
 that names a concrete runner ask for David.
+
+New workflow receipts use run/attempt-specific files under `runner.temp`.
+Cancelled/skipped probes do not upload; failures can retain fresh FAIL receipts
+for diagnosis. The tracked snapshot is never a fallback. A direct local probe
+invocation writes to R's temporary directory unless `R29_WINDOWS_RECEIPT` is set.
+The checkout is pinned to the reviewed PR SHA and the native R verification step
+requires the generated receipt's `commit.head` to equal that SHA.
+
+The Windows GNU link retains the measured `--allow-multiple-definition`
+workaround for the ProcessPrng/RtlGenRandom import-alias conflict. The flag is
+broader than the measured alias; narrowing it or adding symbol-level collision
+auditing remains a toolchain-hardening follow-up under #29. Digest/registration
+qualification does not establish that every future duplicate symbol is harmless.
+Historical `-dirty` descriptions are preserved as executed; the cause of the old
+marker was not independently established here. No historical commit explanation
+is rewritten. Superseded/cancelled runs never establish current-head qualification.

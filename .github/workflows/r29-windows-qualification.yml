@@ -67,30 +67,34 @@ jobs:
         run: Rscript tools/selftest_windows_qualification.R
 
       - name: Run the native Windows qualification probe
+        id: qualification
         env:
-          R29_WINDOWS_RECEIPT: ${{ runner.temp }}/receipt-windows.json
+          R29_WINDOWS_RECEIPT: ${{ runner.temp }}/r29-windows-${{ github.run_id }}-${{ github.run_attempt }}.json
         run: Rscript tools/probes/r29-windows-qualification/run-windows-qualification.R
 
       - name: Verify the receipt identifies the reviewed commit
         shell: Rscript {0}
         env:
           REVIEWED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          R29_WINDOWS_RECEIPT: ${{ runner.temp }}/r29-windows-${{ github.run_id }}-${{ github.run_attempt }}.json
         run: |
-          receipt <- jsonlite::fromJSON(file.path(Sys.getenv("RUNNER_TEMP"), "receipt-windows.json"))
+          receipt <- jsonlite::fromJSON(Sys.getenv("R29_WINDOWS_RECEIPT"))
           stopifnot(identical(receipt$commit$head, Sys.getenv("REVIEWED_SHA")),
                     identical(receipt$summary$status, "PASS"))
 
       - name: Show receipt summary
-        if: always()
+        if: ${{ !cancelled() && (steps.qualification.outcome == 'success' || steps.qualification.outcome == 'failure') }}
         shell: pwsh
+        env:
+          R29_WINDOWS_RECEIPT: ${{ runner.temp }}/r29-windows-${{ github.run_id }}-${{ github.run_attempt }}.json
         run: |
-          $p = Join-Path $env:RUNNER_TEMP "receipt-windows.json"
+          $p = $env:R29_WINDOWS_RECEIPT
           if (Test-Path $p) { (Get-Content $p -Raw | ConvertFrom-Json).summary | ConvertTo-Json -Depth 4 }
           else { "NO RECEIPT PRODUCED" }
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
+        if: ${{ !cancelled() && (steps.qualification.outcome == 'success' || steps.qualification.outcome == 'failure') }}
         with:
           name: r29-windows-qualification-receipt
-          path: ${{ runner.temp }}/receipt-windows.json
+          path: ${{ runner.temp }}/r29-windows-${{ github.run_id }}-${{ github.run_attempt }}.json
           if-no-files-found: error
