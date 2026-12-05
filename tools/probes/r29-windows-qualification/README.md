@@ -4,7 +4,10 @@
 Rust lane introduced by R #44 (merged at `2f29d94`). Executed only by
 `.github/workflows/r29-windows-qualification.yml` on a GitHub-hosted
 `windows-latest` runner; `receipt-windows.json` here is the committed output
-of a specific run (identity fields inside bind it to that head/toolchain).
+for historical commit `39b4b9bfeef3f94aa965660a3a9e4813fc0bb1ea`.
+For a PR decision, use the Windows workflow artifact for the current PR head.
+Require a passing run and a receipt whose `commit.head` equals the reviewed SHA.
+The committed snapshot alone cannot establish #29 acceptance.
 
 **What it proves (closed required-case set, #43 accounting discipline):**
 native Windows environment + toolchain identities recorded; the complete
