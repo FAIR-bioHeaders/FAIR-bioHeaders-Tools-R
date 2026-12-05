@@ -56,6 +56,18 @@ cap <- function(cmd, args, env = character(), stdout = NULL) {
 # normalize our OWN git invocations: hashed content is read from the object DB,
 # but status/porcelain checks must not be confounded by smudge filters.
 cap("git", c("config", "core.autocrlf", "false"))
+cap("git", c("config", "core.safecrlf", "false"))
+# The runner's checkout may already have smudled CRLF into working files; with
+# conversion now off, re-checkout so the ON-DISK bytes equal object bytes
+# (what R CMD build will package and cargo will compile).
+dirty0 <- strsplit(cap("git", c("status", "--porcelain"))$out, "\r?\n")[[1]]
+dirty_paths <- unique(sub("^.{1,2} *", "", sub("^"(.*)"$", "\\1", dirty0)))
+dirty_paths <- dirty_paths[nzchar(dirty_paths)]
+if (length(dirty_paths)) {
+  for (chunk in split(dirty_paths, ceiling(seq_along(dirty_paths) / 50))) {
+    cap("git", c("checkout", "--", chunk))
+  }
+}
 
 # crash-safe receipt: whatever completed before an unexpected error is still
 # written, with a recorded ABORT case so the closed-set accounting FAILS loudly
@@ -110,9 +122,12 @@ sysname <- cap("cmd", c("/c", "ver"))$out
 arch_os <- Sys.info()[c("sysname", "release", "machine")]
 make <- Sys.which("make")
 rtools_home <- Sys.getenv("RTOOLS_HOME", Sys.getenv("R_TOOLSHOME", ""))
-rustc <- cap("rustc", c("-vV"))$out
-cargo <- cap("cargo", "-V")$out
-rustup_targets <- cap("rustup", c("target", "list", "--installed"))$out
+split_out <- function(x) {
+  if (length(x) == 1 && grepl("\n", x)) strsplit(x, "\r?\n")[[1]] else x
+}
+rustc <- split_out(cap("rustc", c("-vV"))$out)
+cargo <- split_out(cap("cargo", "-V")$out)
+rustup_targets <- split_out(cap("rustup", c("target", "list", "--installed"))$out)
 host_lines <- grep("^host:", rustc, value = TRUE)
 host_triple <- if (length(host_lines)) sub("^host:[[:space:]]*", "", host_lines[1]) else ""
 add_test("environment_native_windows",
@@ -185,6 +200,13 @@ dir.create(tar_out, showWarnings = FALSE)
 R_BIN <- file.path(R.home("bin"), "R.exe")
 b <- cap(R_BIN, c("CMD", "build", "--no-build-vignettes", paste0("--output=", tar_out), "."))
 tarball <- list.files(tar_out, pattern = "\\.tar\\.gz$", full.names = TRUE)
+if (!length(tarball)) {
+  root_tb <- list.files(".", pattern = "^FAIRbioHeadersTools_.*\\.tar\\.gz$", full.names = TRUE)
+  if (length(root_tb)) {
+    file.rename(root_tb[1], file.path(tar_out, basename(root_tb[1])))
+    tarball <- file.path(tar_out, basename(root_tb[1]))
+  }
+}
 add_test("source_package_built", length(tarball) == 1 && b$status == 0L,
          list(build_log_tail = tail(strsplit(b$out, "\n")[[1]], 4), status = b$status,
               dir = paste(list.files(tar_out), collapse = ",")))
