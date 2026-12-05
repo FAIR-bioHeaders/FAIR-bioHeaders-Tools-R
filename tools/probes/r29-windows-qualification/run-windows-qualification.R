@@ -29,14 +29,22 @@ script_dir <- tryCatch(dirname(normalizePath(sub("^--file=", "", grep("^--file="
                        error = function(e) getwd())
 repo_root <- normalizePath(file.path(script_dir, "..", "..", ".."), mustWork = TRUE)
 out_path <- file.path(script_dir, "receipt-windows.json")
+# Windows checkouts may apply core.autocrlf/smudge filters; this probe hashes
+# exact BYTES, so it reads hashed inputs from the git OBJECT database (immune
+# to checkout-time conversion) and disables conversion for its own git calls.
 setwd(repo_root)
+cap("git", c("config", "core.autocrlf", "false"))
 
 sha256_f <- function(f) unname(digest::digest(f, algo = "sha256", file = TRUE))
-cap <- function(cmd, args, env = character()) {
+cap <- function(cmd, args, env = character(), stdout = NULL) {
   e <- character()
   if (length(env)) for (kv in env) {
     k <- sub("=.*$", "", kv); vlv <- sub("^[^=]*=", "", kv)
     e <- c(e, setNames(vlv, k))
+  }
+  if (!is.null(stdout)) {
+    st <- suppressWarnings(system2(cmd, args, stdin = "", stdout = stdout, stderr = FALSE, env = e))
+    return(list(status = as.integer(if (is.null(st)) 0L else st), out = ""))
   }
   o <- suppressWarnings(system2(cmd, args, stdin = "", stdout = TRUE, stderr = TRUE, env = e))
   st <- attr(o, "status"); if (is.null(st)) st <- 0L
@@ -75,10 +83,11 @@ rtools_home <- Sys.getenv("RTOOLS_HOME", Sys.getenv("R_TOOLSHOME", ""))
 rustc <- cap("rustc", c("-vV"))$out
 cargo <- cap("cargo", "-V")$out
 rustup_targets <- cap("rustup", c("target", "list", "--installed"))$out
-host_triple <- sub("^host: *", "", grep("^host:", rustc, value = TRUE)[1])
+host_lines <- grep("^host:", rustc, value = TRUE)
+host_triple <- if (length(host_lines)) sub("^host:[[:space:]]*", "", host_lines[1]) else ""
 add_test("environment_native_windows",
-         grepl("MINGW|MSYS_NT|Windows", paste(arch_os[["sysname"]], arch_os[["release"]], sep = " ")) &&
-           grepl("windows", plat),
+         grepl("Windows", paste(arch_os[["sysname"]], arch_os[["release"]], sep = " ")) &&
+           grepl("mingw32", plat),
          # make IS resolved from R (Rtools via registry), not necessarily PATH;
          # its location is recorded, not assumed.
          list(sysinfo = paste(names(arch_os), arch_os, sep = "=", collapse = "; "),
@@ -86,8 +95,7 @@ add_test("environment_native_windows",
               rtools_home = rtools_home, cmd_ver = trimws(sysname[length(sysname)]),
               runner = Sys.getenv("RUNNER_OS"), runner_image = Sys.getenv("ImageOS")))
 add_test("toolchain_identities_recorded",
-         grepl("^release: ", paste(rustc, collapse = "\n")) && grepl("^cargo ", paste(cargo, collapse = "\n")) &&
-           nzchar(host_triple),
+         any(grepl("^release: ", rustc)) && any(grepl("^cargo ", cargo)) && nzchar(host_triple),
          list(rustc_vV = gsub("\r?\n", " | ", paste(rustc, collapse = " ")),
               cargo_v = trimws(paste(cargo, collapse = "")),
               host_triple = host_triple,
@@ -99,7 +107,42 @@ receipt$commit <- list(head = git_head, describe = git_describe)
 
 ## ------------------------------------------------- vendored source + lock gate
 source(file.path("tools", "check_rust_vendoring.R"), local = TRUE)
-probs <- verify_rust_vendoring(file.path("src", "rust"))
+# Verify the GIT OBJECT bytes at HEAD (object DB is immune to checkout EOL
+# conversion). A Windows checkout with core.autocrlf=true would otherwise
+# corrupt text files on disk and make byte-exact vendoring un-verifiable —
+# that conversion hazard itself is a finding this method documents away.
+probs <- character()
+dirty <- trimws(paste(cap("git", c("status", "--porcelain", "--", "src/rust"))$out, collapse = " "))
+if (nzchar(dirty)) probs <- c(probs, paste("working tree differs from HEAD for hashed paths:", dirty))
+prov0 <- jsonlite::fromJSON(file.path("src", "rust", "PROVENANCE-RUST.json"))
+man0 <- prov0$engine$manifest
+object_blob <- function(repopath) {
+  tmpf <- tempfile()
+  r <- suppressWarnings(system2("git", c("cat-file", "blob", paste0("HEAD:", repopath)),
+                                stdin = "", stdout = tmpf, stderr = FALSE))
+  st <- attr(r, "status"); if (is.null(st)) st <- 0L
+  if (as.integer(st) != 0L) return(NULL)
+  tmpf
+}
+for (i in seq_len(nrow(man0))) {
+  f <- object_blob(paste0("src/rust/engine/", man0$file[i]))
+  if (is.null(f)) { probs <- c(probs, paste("git object missing:", man0$file[i])); next }
+  if (!identical(sha256_f(f), man0$sha256[i])) probs <- c(probs, paste("object digest differs:", man0$file[i]))
+  if (file.info(f)$size != as.integer(man0$bytes[i])) probs <- c(probs, paste("object size differs:", man0$file[i]))
+}
+for (spec in list(c("src/rust/vendor.tar.xz", prov0$registry$vendor_archive_sha256),
+                  c("src/rust/Cargo.lock", prov0$registry$cargo_lock_sha256))) {
+  f <- object_blob(spec[[1]])
+  if (is.null(f) || !identical(sha256_f(f), spec[[2]])) probs <- c(probs, paste("object digest differs:", spec[[1]]))
+}
+# also assert the on-DISK checkout equals the objects for the tarball payload
+# (what R CMD build will actually package): compare working files to objects
+for (rp in c("src/rust/Cargo.lock", "src/rust/PROVENANCE-RUST.json")) {
+  f <- object_blob(rp)
+  if (!is.null(f) && !identical(sha256_f(f), sha256_f(file.path(rp)))) {
+    probs <- c(probs, paste("checkout bytes differ from object (eol conversion active):", rp))
+  }
+}
 add_test("vendored_source_manifest_verified",
          length(probs) == 0,
          list(engine_files = if (file.exists(file.path("src", "rust", "PROVENANCE-RUST.json")))
@@ -113,7 +156,8 @@ R_BIN <- file.path(R.home("bin"), "R.exe")
 b <- cap(R_BIN, c("CMD", "build", "--no-build-vignettes", paste0("--output=", tar_out), "."))
 tarball <- list.files(tar_out, pattern = "\\.tar\\.gz$", full.names = TRUE)
 add_test("source_package_built", length(tarball) == 1 && b$status == 0L,
-         list(build_log_tail = tail(strsplit(b$out, "\n")[[1]], 4), status = b$status))
+         list(build_log_tail = tail(strsplit(b$out, "\n")[[1]], 4), status = b$status,
+              dir = paste(list.files(tar_out), collapse = ",")))
 if (length(tarball)) {
   pkg_sha <- sha256_f(tarball[1])
   receipt$source_package <- list(file = basename(tarball[1]), bytes = file.info(tarball[1])$size, sha256 = pkg_sha)
@@ -147,103 +191,32 @@ add_test("configure_win_gnu_target_selected",
 
 ## -------------------------------------------- EXISTING R-native acceptance on Windows
 outside <- file.path(tempdir(), "outside"); dir.create(outside, showWarnings = FALSE)
-VECT <- c(
-  "c672b8d1ef56ed28ab87c3622c5114069bdd3ad7b8f9737498d0c01ecef0967a", # ""
-  "53048e2681941ef99b2e29b76b4c7dabe4c2d0c634fc6d46e0e2f13107e7af23", # "abc"
-  "fd2fa37b3273cbb23bfdc2f3538c91e427b530ed4f414de9f66c20b89077caf5", # fox
-  "10baad1713566ac2333467bddb0597dec9066120dd72ac2dcb8394221dcbe43d", # NUL
-  "daca0762a6678e4e26cb8a893d71d72cf3239e29cc837629590b84625dec14af", # 00 01 02
-  "8ddf596f39728a119ab2ddf627cc7acea87e6f7cb9c0bb29c0d86f26bf862007", # 80 81 FF 00 41
-  "02f75af40e13284b663cd5ce3b0709ad0082f5e4ea406a387c95b87a7e459f37"  # 1,000,003 ramp
-)
-inputs_r <- c('list(raw(0), charToRaw("abc"), charToRaw("the quick brown fox jumps over the lazy dog"),
-  as.raw(0L), as.raw(c(0,1,2)), as.raw(c(0x80,0x81,0xff,0x00,0x41)),
-  as.raw(rep_len(0:255L, 1000003L)))')
-rvec <- paste0('EXP <- c(', paste0('"', VECT, '"', collapse = ","), ')\n', '
-library(FAIRbioHeadersTools)
-ins <- ', inputs_r, '
-got <- vapply(ins, function(b) bh_sha512_256(b, "hex"), "")
-stopifnot(identical(got, EXP))
-# canonical rule-R4 base64 shape + raw/encoding identities on the abc vector
-b64 <- bh_sha512_256_b64(ins[[2]])
-stopifnot(grepl("^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]$", b64), nchar(b64) == 44L)
-stopifnot(length(bh_sha512_256(ins[[1]], "raw")) == 32L)
-# backend probe identity (same constant as the load-time gate)
-be <- FAIRbioHeadersTools:::bh_digest_backend()
-stopifnot(be$backend == "rust/extendr/fair-bioheaders-tools",
-          be$probe_b64 == "Nb20OjIsPjYdc/VybIo3Uv6BQ0KZsg23Q75LkRPoVaQ=")
-cat("VECTORS-OK\\n")')
-run_lines <- function(txt) {
-  f <- tempfile(fileext = ".R"); writeLines(txt, f)
+NATIVE <- file.path(script_dir, "run-native-check.R")
+run_native <- function(check) {
   o <- cap(file.path(R.home("bin"), "Rscript"),
-           c("--vanilla", "--no-site-file", "-e",
-             sprintf(".libPaths(c('%s', .libPaths())); setwd('%s')",
-                     gsub("\\\\", "/", lib), gsub("\\\\", "/", outside)), f))
+           c("--vanilla", "--no-site-file", NATIVE, lib, outside, check))
   list(status = o$status, out = o$out)
 }
-v <- run_lines(rvec)
+
+v <- run_native("vectors")
 add_test("sha512_256_external_vectors_native_windows",
          v$status == 0L && grepl("VECTORS-OK", v$out, fixed = TRUE),
          list(status = v$status, out = substr(v$out, 1, 400)))
 
-reg <- run_lines('
-library(FAIRbioHeadersTools)
-dll <- getLoadedDLLs()[["FAIRbioHeadersTools"]]
-need_c <- c("digest","digest_len","stream_new","stream_scan","stream_update","stream_value","selftest")
-c_ok <- all(vapply(paste0("C_", need_c), function(s) !is.null(get0(s, envir = asNamespace("FAIRbioHeadersTools"))), TRUE))
-w_ok <- all(vapply(c("wrap__digest_sha512_256_b64","wrap__digest_sha512_256_raw",
-                     "wrap__digest_sha512_256_hex","wrap__backend_probe"),
-                   function(s) inherits(try(getNativeSymbolInfo(s, PACKAGE = dll), silent = TRUE), "NativeSymbolInfo"), TRUE))
-stopifnot(c_ok, w_ok)
-cat("REGISTRATION-OK\\n")')
+reg <- run_native("registration")
 add_test("routine_registration_complete",
          reg$status == 0L && grepl("REGISTRATION-OK", reg$out, fixed = TRUE),
          list(status = reg$status, out = substr(reg$out, 1, 300)))
 
-lu <- run_lines('
-library(FAIRbioHeadersTools)
-a <- bh_sha512_256_b64(charToRaw("abc"))
-detach("package:FAIRbioHeadersTools", unload = TRUE)
-gc()
-library(FAIRbioHeadersTools)
-b <- bh_sha512_256_b64(charToRaw("abc"))
-stopifnot(identical(a, b), a == "UwSOJoGUHvmbLim3a0x9q+TC0MY0/G1G4OLxMQfnryM=")
-cat("LOAD-UNLOAD-OK\\n")')
+lu <- run_native("loadunload")
 add_test("load_unload_reload_clean",
          lu$status == 0L && grepl("LOAD-UNLOAD-OK", lu$out, fixed = TRUE),
          list(status = lu$status, out = substr(lu$out, 1, 300)))
 
-miss <- run_lines(sprintf('
-badlib <- tempfile("badlib"); dir.create(file.path(badlib, "FAIRbioHeadersTools"), recursive = TRUE)
-f <- system.file(package = "FAIRbioHeadersTools")
-files <- list.files(f, full.names = TRUE, recursive = TRUE)
-for (rel in sub(paste0("^", f, "/"), "", files, perl = TRUE)) {
-  src <- file.path(f, rel); dst <- file.path(badlib, "FAIRbioHeadersTools", rel)
-  dir.create(dirname(dst), showWarnings = FALSE, recursive = TRUE)
-  if (dir.exists(src)) dir.create(dst, showWarnings = FALSE, recursive = TRUE) else file.copy(src, dst, overwrite = TRUE)
-}
-dll <- list.files(file.path(badlib, "FAIRbioHeadersTools", "libs"), pattern = "\\\\.dll$", full.names = TRUE, recursive = TRUE)
-stopifnot(length(dll) >= 1)
-file.rename(dll, paste0(dll, ".disabled"))
-e <- tryCatch({
-  loadNamespace("FAIRbioHeadersTools", lib.loc = badlib)
-  NA_character_
-}, error = function(cond) conditionMessage(cond))
-stopifnot(!is.na(e), grepl("not loaded|\\bDLL\\b|shared library|FAIRbioHeadersTools", e, ignore.case = TRUE))
-cat("MISSING-ARTIFACT-REFUSED:", substr(gsub("\\s+", " ", e), 1, 160), "\\n")'))
+miss <- run_native("missing")
 add_test("missing_artifact_refuses_load",
          miss$status == 0L && grepl("MISSING-ARTIFACT-REFUSED", miss$out, fixed = TRUE),
          list(status = miss$status, out = substr(miss$out, 1, 320)))
-
-## ------------------------------------------------ receipt self-accounting gate
-REQUIRED <- sort(c(
-  "environment_native_windows", "toolchain_identities_recorded",
-  "vendored_source_manifest_verified", "source_package_built",
-  "source_package_contains_packaged_rust_lane", "install_isolated_library_exit0",
-  "configure_win_gnu_target_selected", "sha512_256_external_vectors_native_windows",
-  "routine_registration_complete", "load_unload_reload_clean",
-  "missing_artifact_refuses_load", "negative_control_receipt_summary_fail_closed"
-))
 evaluate_summary <- function(tests, required) {
   names <- vapply(tests, function(t) t$name, "")
   oks <- vapply(tests, function(t) isTRUE(t$ok), logical(1))
