@@ -201,7 +201,10 @@ add_test("vendored_source_manifest_verified",
 tar_out <- file.path(tempdir(), "winbuild")
 dir.create(tar_out, showWarnings = FALSE)
 R_BIN <- file.path(R.home("bin"), "R.exe")
-b <- cap(R_BIN, c("CMD", "build", "--no-build-vignettes", paste0("--output=", tar_out), "."))
+old_wd <- getwd()
+setwd(tar_out)
+b <- tryCatch(cap(R_BIN, c("CMD", "build", "--no-build-vignettes", shQuote(repo_root))),
+              finally = setwd(old_wd))
 tarball <- list.files(tar_out, pattern = "\\.tar\\.gz$", full.names = TRUE)
 if (!length(tarball)) {
   root_tb <- list.files(".", pattern = "^FAIRbioHeadersTools_.*\\.tar\\.gz$", full.names = TRUE)
