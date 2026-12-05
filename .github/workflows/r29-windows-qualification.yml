@@ -38,10 +38,6 @@ jobs:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
-      - name: Remove the historical receipt before qualification
-        shell: pwsh
-        run: Remove-Item tools/probes/r29-windows-qualification/receipt-windows.json
-
       - name: Record native Windows execution environment
         shell: pwsh
         run: |
@@ -71,6 +67,8 @@ jobs:
         run: Rscript tools/selftest_windows_qualification.R
 
       - name: Run the native Windows qualification probe
+        env:
+          R29_WINDOWS_RECEIPT: ${{ runner.temp }}/receipt-windows.json
         run: Rscript tools/probes/r29-windows-qualification/run-windows-qualification.R
 
       - name: Verify the receipt identifies the reviewed commit
@@ -78,7 +76,7 @@ jobs:
         env:
           REVIEWED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          receipt <- jsonlite::fromJSON("tools/probes/r29-windows-qualification/receipt-windows.json")
+          receipt <- jsonlite::fromJSON(file.path(Sys.getenv("RUNNER_TEMP"), "receipt-windows.json"))
           stopifnot(identical(receipt$commit$head, Sys.getenv("REVIEWED_SHA")),
                     identical(receipt$summary$status, "PASS"))
 
@@ -86,7 +84,7 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          $p = "tools/probes/r29-windows-qualification/receipt-windows.json"
+          $p = Join-Path $env:RUNNER_TEMP "receipt-windows.json"
           if (Test-Path $p) { (Get-Content $p -Raw | ConvertFrom-Json).summary | ConvertTo-Json -Depth 4 }
           else { "NO RECEIPT PRODUCED" }
 
@@ -94,5 +92,5 @@ jobs:
         if: always()
         with:
           name: r29-windows-qualification-receipt
-          path: tools/probes/r29-windows-qualification/receipt-windows.json
+          path: ${{ runner.temp }}/receipt-windows.json
           if-no-files-found: error

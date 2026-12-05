@@ -28,7 +28,7 @@ ts_utc <- function() format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
 script_dir <- tryCatch(dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1]))),
                        error = function(e) getwd())
 repo_root <- normalizePath(file.path(script_dir, "..", "..", ".."), mustWork = TRUE)
-out_path <- file.path(script_dir, "receipt-windows.json")
+out_path <- Sys.getenv("R29_WINDOWS_RECEIPT", unset = file.path(script_dir, "receipt-windows.json"))
 # Windows checkouts may apply core.autocrlf/smudge filters; this probe hashes
 # exact BYTES, so it reads hashed inputs from the git OBJECT database (immune
 # to checkout-time conversion) and disables conversion for its own git calls.
