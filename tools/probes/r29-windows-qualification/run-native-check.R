@@ -66,10 +66,14 @@ if (CHECK == "registration") {
 if (CHECK == "loadunload") {
   library(FAIRbioHeadersTools, lib.loc = lib)
   a <- bh_sha512_256_b64(charToRaw("abc"))
-  dll_path <- getLoadedDLLs()[["FAIRbioHeadersTools"]][["path"]]
+  package_path <- find.package("FAIRbioHeadersTools", lib.loc = lib)
   detach("package:FAIRbioHeadersTools", unload = TRUE)
   stopifnot(!"FAIRbioHeadersTools" %in% loadedNamespaces())
-  if ("FAIRbioHeadersTools" %in% names(getLoadedDLLs())) dyn.unload(dll_path)
+  # Also remove R's library.dynam bookkeeping; plain dyn.unload leaves a stale
+  # DllInfo entry that can be reused (and fail) on namespace reload.
+  if ("FAIRbioHeadersTools" %in% names(getLoadedDLLs())) {
+    library.dynam.unload("FAIRbioHeadersTools", package_path)
+  }
   stopifnot(!"FAIRbioHeadersTools" %in% names(getLoadedDLLs()))
   gc()
   library(FAIRbioHeadersTools, lib.loc = lib)
