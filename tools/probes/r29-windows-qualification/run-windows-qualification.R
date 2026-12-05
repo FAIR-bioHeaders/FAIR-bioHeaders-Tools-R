@@ -33,7 +33,6 @@ out_path <- file.path(script_dir, "receipt-windows.json")
 # exact BYTES, so it reads hashed inputs from the git OBJECT database (immune
 # to checkout-time conversion) and disables conversion for its own git calls.
 setwd(repo_root)
-cap("git", c("config", "core.autocrlf", "false"))
 
 sha256_f <- function(f) unname(digest::digest(f, algo = "sha256", file = TRUE))
 cap <- function(cmd, args, env = character(), stdout = NULL) {
@@ -42,15 +41,26 @@ cap <- function(cmd, args, env = character(), stdout = NULL) {
     k <- sub("=.*$", "", kv); vlv <- sub("^[^=]*=", "", kv)
     e <- c(e, setNames(vlv, k))
   }
-  if (!is.null(stdout)) {
-    st <- suppressWarnings(system2(cmd, args, stdin = "", stdout = stdout, stderr = FALSE, env = e))
-    return(list(status = as.integer(if (is.null(st)) 0L else st), out = ""))
-  }
-  o <- suppressWarnings(system2(cmd, args, stdin = "", stdout = TRUE, stderr = TRUE, env = e))
-  st <- attr(o, "status"); if (is.null(st)) st <- 0L
-  list(status = as.integer(st), out = paste(o, collapse = "\n"))
+  r <- tryCatch({
+    if (!is.null(stdout)) {
+      st <- suppressWarnings(system2(cmd, args, stdout = stdout, stderr = FALSE, env = e))
+      list(status = as.integer(if (is.null(st)) 0L else st), out = "")
+    } else {
+      o <- suppressWarnings(system2(cmd, args, stdin = "", stdout = TRUE, stderr = TRUE, env = e))
+      st <- attr(o, "status"); if (is.null(st)) st <- 0L
+      list(status = as.integer(st), out = paste(o, collapse = "\n"))
+    }
+  }, error = function(err) list(status = 127L, out = paste("cap failed:", conditionMessage(err))))
+  r
 }
+# normalize our OWN git invocations: hashed content is read from the object DB,
+# but status/porcelain checks must not be confounded by smudge filters.
+cap("git", c("config", "core.autocrlf", "false"))
 
+# crash-safe receipt: whatever completed before an unexpected error is still
+# written, with a recorded ABORT case so the closed-set accounting FAILS loudly
+# rather than silently producing no artifact (the first Windows run lost its
+# receipt to exactly that failure mode).
 receipt <- list(
   kind = "r29-windows-native-qualification",
   issue = "FAIR-bioHeaders/FAIR-bioHeaders-Tools-R#29",
@@ -72,6 +82,26 @@ add_test <- function(name, ok, detail = list()) {
   cat(sprintf("%-46s %s\n", name, if (isTRUE(ok)) "PASS" else "FAIL"))
   invisible(isTRUE(ok))
 }
+
+write_partial_receipt_on_error <- function() {
+  tryCatch({
+    if (exists("receipt", inherits = FALSE) && !isTRUE(.WIN_WRITTEN)) {
+      jsonlite::write_json(
+        c(receipt, list(
+          summary = list(status = "FAIL", total = length(receipt$tests),
+                         passed = sum(vapply(receipt$tests, function(x) isTRUE(x$ok), logical(1))),
+                         missing_required = "probe aborted before self-accounting",
+                         unexpected_names = character(0), counts_ok = FALSE, has_duplicates = FALSE),
+          status = "FAIL",
+          abort_note = "probe aborted mid-run; full trace in the workflow log")),
+        out_path, auto_unbox = TRUE, pretty = TRUE)
+      .WIN_WRITTEN <<- TRUE
+    }
+  }, error = function(e) NULL)
+}
+.WIN_WRITTEN <- FALSE
+options(error = function() { write_partial_receipt_on_error(); quit(status = 3) })
+
 
 ## ---------------------------------------------------------------- environment
 rver <- R.version.string
@@ -217,6 +247,14 @@ miss <- run_native("missing")
 add_test("missing_artifact_refuses_load",
          miss$status == 0L && grepl("MISSING-ARTIFACT-REFUSED", miss$out, fixed = TRUE),
          list(status = miss$status, out = substr(miss$out, 1, 320)))
+REQUIRED <- sort(c(
+  "environment_native_windows", "toolchain_identities_recorded",
+  "vendored_source_manifest_verified", "source_package_built",
+  "source_package_contains_packaged_rust_lane", "install_isolated_library_exit0",
+  "configure_win_gnu_target_selected", "sha512_256_external_vectors_native_windows",
+  "routine_registration_complete", "load_unload_reload_clean",
+  "missing_artifact_refuses_load", "negative_control_receipt_summary_fail_closed"
+))
 evaluate_summary <- function(tests, required) {
   names <- vapply(tests, function(t) t$name, "")
   oks <- vapply(tests, function(t) isTRUE(t$ok), logical(1))
@@ -243,6 +281,7 @@ receipt$status <- summary$status
 receipt$finished_utc <- ts_utc()
 receipt$scope_note <- "Native Windows/Rtools packaging qualification only. The full #28 semantic suite, macOS/Linux acceptance and CRAN/G1 matters are out of scope and unchanged by this receipt; no dependency retirement is claimed. Mocked controls (tools/selftest_windows_config.R) are a different artifact and are NOT represented here."
 jsonlite::write_json(receipt, out_path, auto_unbox = TRUE, pretty = TRUE)
+.WIN_WRITTEN <<- TRUE
 cat("\nWINDOWS QUALIFICATION STATUS:", summary$status,
     sprintf("(%d/%d)", summary$passed, summary$total), "\n")
 if (!identical(summary$status, "PASS")) quit(status = 1)
