@@ -98,3 +98,5 @@ jobs:
           name: r29-windows-qualification-receipt
           path: ${{ runner.temp }}/r29-windows-${{ github.run_id }}-${{ github.run_attempt }}.json
           if-no-files-found: error
+
+# Isolated cancellation control: executable workflow logic matches df1e367.
