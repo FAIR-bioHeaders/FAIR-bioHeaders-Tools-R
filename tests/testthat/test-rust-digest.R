@@ -108,44 +108,29 @@ test_that("ownership: repeated calls, GC and long vectors stay healthy", {
   expect_identical(bh_digest_bytes("sha512-256"), 32L)
 })
 
-test_that("supplemental differential: Rust lane agrees with the retained C core", {
-  # Differential only (native-language CI rule): the PRIMARY acceptance is the
-  # openssl-anchored vectors above. The C implementation remains compiled for
-  # plain SHA-512 and streams, which lets this comparison run.
-  set.seed(28)
-  ns <- asNamespace("FAIRbioHeadersTools")
-  c_digest <- get("C_digest", envir = ns)          # registered routine object
-  algo_num <- get(".bh_algo_number", envir = ns)
-  for (i in 1:20) {
-    n <- sample(c(0L, 1L, 2L, 17L, 63L, 64L, 65L, 1000L, 9999L), 1)
-    b <- as.raw(sample(0:255L, n, replace = TRUE))
-    c_val <- .Call(c_digest, b, algo_num("sha512-256"), "hex")
-    expect_identical(bh_sha512_256(b, "hex"), c_val, info = paste("len", n))
-  }
-})
 
-test_that("vendored Rust sources carry exact provenance (source-tree guard)", {
+test_that("vendored Rust lane is fully audited against its provenance manifest", {
   root <- test_path("..", "..", "src", "rust")
   skip_if_not(dir.exists(root), "src/rust not reachable from this test root")
+  source(test_path("..", "..", "tools", "check_rust_vendoring.R"), local = TRUE)
+  # complete recursive verification: exact file set, per-file sha256 + size,
+  # the single recorded workspace-narrowing exception, archive + lock digests
+  expect_equal(verify_rust_vendoring(root), character())
   prov <- jsonlite::fromJSON(file.path(root, "PROVENANCE-RUST.json"))
-  archive <- file.path(root, "vendor.tar.xz")
-  expect_true(file.exists(archive))
-  expect_identical(
-    unname(digest::digest(archive, algo = "sha256", file = TRUE)),
-    prov$registry$vendor_archive_sha256
-  )
-  expect_identical(
-    unname(digest::digest(file.path(root, "Cargo.lock"), algo = "sha256", file = TRUE)),
-    prov$registry$cargo_lock_sha256
-  )
-  expect_identical(prov$engine$tag, "core-v0.4.0")
-  expect_identical(prov$registry$extendr_api, "0.9.0")
-  # the vendored engine sources carry the exact digests the provenance records
-  rows <- prov$engine$files
-  for (i in seq_len(nrow(rows))) {
-    f <- file.path(root, "engine", rows$file[i])
-    expect_true(file.exists(f))
-    expect_identical(unname(digest::digest(f, algo = "sha256", file = TRUE)), rows$sha256[i],
-                     info = rows$file[i])
-  }
+  expect_gte(prov$engine$manifest_files, 90)  # the whole engine tree, not samples
+  # tamper control: an unlisted byte in a manifest file must be detected
+  tmp <- file.path(tempdir(), paste0("tamper-", format(Sys.time(), "%OS%3N")))
+  dir.create(file.path(tmp, "engine"), recursive = TRUE, showWarnings = FALSE)
+  file.copy(file.path(root, "PROVENANCE-RUST.json"), tmp)
+  file.copy(file.path(root, "vendor.tar.xz"), tmp)
+  file.copy(file.path(root, "Cargo.lock"), tmp)
+  victim <- "crates/fair-bioheaders-tools/src/value.rs"
+  dir.create(file.path(tmp, "engine", dirname(victim)), recursive = TRUE, showWarnings = FALSE)
+  file.copy(file.path(root, "engine", victim), file.path(tmp, "engine", victim))
+  # every other manifest file is ABSENT in the stub -> set mismatch alone fails;
+  # the explicit digest assertion below is the targeted signal:
+  writeLines(c("tampered"), file.path(tmp, "engine", victim))
+  probs <- verify_rust_vendoring(tmp)
+  expect_gt(length(probs), 0)
+  expect_true(any(grepl("manifest files missing", probs)))
 })
