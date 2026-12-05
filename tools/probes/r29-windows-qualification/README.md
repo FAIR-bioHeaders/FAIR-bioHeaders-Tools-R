@@ -1,6 +1,6 @@
 # r29 native Windows qualification probe (Tools-R #29)
 
-**Purpose.** Produce the first REAL Windows/Rtools receipt for the packaged
+**Purpose.** Produce REAL Windows/Rtools receipts for the packaged
 Rust lane introduced by R #44 (merged at `2f29d94`). Executed only by
 `.github/workflows/r29-windows-qualification.yml` on a GitHub-hosted
 `windows-latest` runner; `receipt-windows.json` here is the committed output

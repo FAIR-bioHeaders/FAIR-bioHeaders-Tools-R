@@ -5,7 +5,7 @@
     "repository": "FAIR-bioHeaders/FAIR-bioHeaders-Tools-R",
     "start_ref": "2f29d94 (merged R #44) or its descendant; exact HEAD recorded below"
   },
-  "started_utc": "2026-12-05T14:05:45Z",
+  "started_utc": "2026-12-05T15:00:04Z",
   "tests": [
     {
       "name": "environment_native_windows",
@@ -84,19 +84,19 @@
     {
       "name": "negative_control_receipt_summary_fail_closed",
       "ok": true,
-      "control": "required case removed from the case list must force FAIL",
+      "control": "complete set passes; removing the install case forces FAIL",
       "control_status": "FAIL",
-      "missing": "install_isolated_library_exit0,negative_control_receipt_summary_fail_closed"
+      "missing": "install_isolated_library_exit0"
     }
   ],
   "commit": {
-    "head": "a3655f541859c6646f740d56067e2d8f34f6607d",
-    "describe": "a3655f5-dirty"
+    "head": "39b4b9bfeef3f94aa965660a3a9e4813fc0bb1ea",
+    "describe": "39b4b9b"
   },
   "source_package": {
     "file": "FAIRbioHeadersTools_0.1.0.tar.gz",
-    "bytes": 13346672,
-    "sha256": "fa9f9cb9431e9e6b77f3d25e6b48c2c956c2c73f9ad326dac82b873b4b2123f6"
+    "bytes": 13346608,
+    "sha256": "b8b9c76483c7824ebc3492e57feedeec2b21a6c16a711db9cf2df0137ae78d92"
   },
   "tests_order": ["environment_native_windows", "toolchain_identities_recorded", "vendored_source_manifest_verified", "source_package_built", "source_package_contains_packaged_rust_lane", "install_isolated_library_exit0", "configure_win_gnu_target_selected", "sha512_256_external_vectors_native_windows", "routine_registration_complete", "load_unload_reload_clean", "missing_artifact_refuses_load", "negative_control_receipt_summary_fail_closed"],
   "summary": {
@@ -110,6 +110,6 @@
     "has_duplicates": false
   },
   "status": "PASS",
-  "finished_utc": "2026-12-05T14:10:02Z",
+  "finished_utc": "2026-12-05T15:04:17Z",
   "scope_note": "Native Windows/Rtools packaging qualification only. The full #28 semantic suite, macOS/Linux acceptance and CRAN/G1 matters are out of scope and unchanged by this receipt; no dependency retirement is claimed. Mocked controls (tools/selftest_windows_config.R) are a different artifact and are NOT represented here."
 }
