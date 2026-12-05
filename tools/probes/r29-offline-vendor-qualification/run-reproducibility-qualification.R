@@ -179,10 +179,11 @@ evaluate_summary <- function(tests, required) {
   has_duplicates <- dup > 0
   no_missing_cases <- length(tests) > 0
   all_ok <- all(oks)
-  counts_ok <- length(tests) == length(names)
+  unexpected_names <- setdiff(names, required)
+  counts_ok <- length(tests) == length(required) && length(unexpected_names) == 0
   status <- if (no_missing_cases && has_all_required && !has_duplicates && all_ok && counts_ok) "PASS" else "FAIL"
   list(status=status, total=length(tests), passed=sum(oks), failed=sum(!oks),
-       missing_required=missing_required, has_duplicates=has_duplicates, duplicate_name=if(has_duplicates) names[dup] else NA_character_)
+       missing_required=missing_required, unexpected_names=unexpected_names, counts_ok=counts_ok, has_duplicates=has_duplicates, duplicate_name=if(has_duplicates) names[dup] else NA_character_)
 }
 
 # --- Network denial helpers (same corrected transport as the merged fixture) ---
@@ -707,8 +708,11 @@ s1 <- evaluate_summary(list(list(name=REQUIRED_TESTS[1], ok=TRUE)), REQUIRED_TES
 sdup <- evaluate_summary(list(list(name="a",ok=TRUE), list(name="a",ok=TRUE)), c("a"))
 smiss <- evaluate_summary(lapply(REQUIRED_TESTS[REQUIRED_TESTS != "raw_echo"], function(n) list(name=n, ok=TRUE)), REQUIRED_TESTS)
 sfail <- evaluate_summary(lapply(REQUIRED_TESTS, function(n) list(name=n, ok=!identical(n,"raw_echo"))), REQUIRED_TESTS)
-fail_closed_ok <- identical(s0$status,"FAIL") && identical(s1$status,"FAIL") && identical(sdup$status,"FAIL") && identical(smiss$status,"FAIL") && identical(sfail$status,"FAIL")
-add_test("negative_control_receipt_summary_fail_closed", fail_closed_ok, list(zero=s0$status, single=s1$status, dup=sdup$status, missing=smiss$status, one_failure=sfail$status))
+sextra <- evaluate_summary(c(lapply(REQUIRED_TESTS, function(n) list(name=n, ok=TRUE)),
+                             list(list(name="unregistered", ok=TRUE))), REQUIRED_TESTS)
+svalid <- evaluate_summary(lapply(REQUIRED_TESTS, function(n) list(name=n, ok=TRUE)), REQUIRED_TESTS)
+fail_closed_ok <- identical(svalid$status,"PASS") && identical(sextra$status,"FAIL") && identical(sextra$unexpected_names,"unregistered") && identical(s0$status,"FAIL") && identical(s1$status,"FAIL") && identical(sdup$status,"FAIL") && identical(smiss$status,"FAIL") && identical(sfail$status,"FAIL")
+add_test("negative_control_receipt_summary_fail_closed", fail_closed_ok, list(zero=s0$status, single=s1$status, dup=sdup$status, missing=smiss$status, one_failure=sfail$status, extra=sextra$status, valid=svalid$status))
 receipt$phases$negative_controls <- phase_neg
 
 # --- Summary / receipt ---
