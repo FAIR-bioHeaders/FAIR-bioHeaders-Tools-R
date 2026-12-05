@@ -119,7 +119,13 @@ receipt$commit <- list(head = git_head, describe = git_describe)
 source_root <- tempfile("qualification source ")
 dir.create(source_root)
 snapshot_tar <- tempfile(fileext = ".tar")
-archive <- cap("git", c("archive", "--format=tar",
+# git archive applies the export filter; on the windows-latest image
+# core.autocrlf=true turns every text blob LF into CRLF IN THE ARCHIVE, which
+# then differs from the recorded object-byte digests (measured: run
+# 47532697582, all text files "size differs"). Force LF/EOL-neutral export —
+# the object DB stays authoritative and the working tree is untouched.
+archive <- cap("git", c("-c", "core.autocrlf=false", "-c", "core.eol=lf",
+                        "archive", "--format=tar",
                         shQuote(paste0("--output=", snapshot_tar)), "HEAD"))
 if (archive$status != 0L) stop("Could not export HEAD for qualification")
 utils::untar(snapshot_tar, exdir = source_root)
