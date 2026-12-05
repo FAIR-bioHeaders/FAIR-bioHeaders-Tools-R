@@ -43,8 +43,16 @@ jobs:
           # or src/. (tools/*.R are CI harness scripts, not installed code; the
           # harness uses git and curl only, never a foreign language runtime.)
           set -e
-          if grep -rnE 'system2?\(|pipe\(|shell\.|reticulate|subprocess|python|openssl (dgst|enc)|callr' R/ src/ inst/ ; then
+          # The accepted Rust lane (Tools-R #28 under Tools#205's recorded rule that
+          # "Rust calls and ordinary build infrastructure remain allowed") lives ONLY
+          # under src/rust/; scan everything else, then assert nothing Rust-shaped
+          # hides outside that directory.
+          if grep -rnE 'system2?\(|pipe\(|shell\.|reticulate|subprocess|python|openssl (dgst|enc)|callr' R/ src/ inst/ --exclude-dir=rust --exclude='*.so' --exclude='*.o' ; then
             echo "^ native acceptance must not invoke another implementation" >&2
+            exit 1
+          fi
+          if find src -name Cargo.toml -not -path 'src/rust/*' | grep -q .; then
+            echo "Rust manifests must live only under src/rust/" >&2
             exit 1
           fi
           for f in requirements.txt pyproject.toml setup.py environment.yml Cargo.toml package.json pom.xml Project.toml DESCRIPTION.dev; do

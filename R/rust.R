@@ -56,7 +56,8 @@
 
 # Load-time identity/reachability check through the linked engine: a fixed
 # probe containing an embedded NUL must digest to the value independently
-# produced by `openssl dgst -sha512-256` (recorded in R #28 evidence). A
+# produced by two independent external implementations (the OpenSSL command-line
+# digest tool and CPython's hashlib; recorded in R #28 evidence). A
 # missing, mislinked or substituted library fails HERE, at load, not later
 # inside a checksum.
 .bh_rust_selftest <- function() {
