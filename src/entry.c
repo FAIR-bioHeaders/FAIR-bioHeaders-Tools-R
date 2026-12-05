@@ -20,6 +20,20 @@
 #include <string.h>
 
 #include "gz.h"
+
+/*
+ * extendr entry points provided by the Rust static library (R #28). On
+ * Windows the package DLL exports only R_init_<pkg> plus registered routines,
+ * so the wrap__* symbols resolved by R/rust.R via getNativeSymbolInfo must be
+ * registered as C-callables here — visible on every platform, and the ONLY
+ * way a name lookup can reach them on Windows. Prototypes match extendr 0.9's
+ * generated wrappers (one SEXP per argument; the probe takes none).
+ */
+extern SEXP wrap__digest_sha512_256_b64(SEXP);
+extern SEXP wrap__digest_sha512_256_raw(SEXP);
+extern SEXP wrap__digest_sha512_256_hex(SEXP);
+extern SEXP wrap__backend_probe(void);
+
 #include "scan.h"
 #include "sha512.h"
 
@@ -316,6 +330,16 @@ static const R_CallMethodDef bh_calls[] = {
 
 void R_init_FAIRbioHeadersTools(DllInfo *dll) {
   R_registerRoutines(dll, NULL, bh_calls, NULL, NULL);
+  /* R #28/#29: name-lookup for the Rust lane, portable to Windows where the
+   * dynamic symbol table of the DLL is restricted. */
+  R_RegisterCCallable("FAIRbioHeadersTools", "wrap__digest_sha512_256_b64",
+                      (DL_FUNC) &wrap__digest_sha512_256_b64);
+  R_RegisterCCallable("FAIRbioHeadersTools", "wrap__digest_sha512_256_raw",
+                      (DL_FUNC) &wrap__digest_sha512_256_raw);
+  R_RegisterCCallable("FAIRbioHeadersTools", "wrap__digest_sha512_256_hex",
+                      (DL_FUNC) &wrap__digest_sha512_256_hex);
+  R_RegisterCCallable("FAIRbioHeadersTools", "wrap__backend_probe",
+                      (DL_FUNC) &wrap__backend_probe);
   /* Dynamic lookup is enabled ONLY so the extendr lane's exported `wrap__*`
    * entry points (R #28, linked from the Rust static library, which cannot
    * join this compiled translation unit's registration table) are resolvable
