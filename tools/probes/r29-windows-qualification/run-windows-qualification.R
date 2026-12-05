@@ -60,9 +60,15 @@ cap("git", c("config", "core.safecrlf", "false"))
 # The runner's checkout may already have smudled CRLF into working files; with
 # conversion now off, re-checkout so the ON-DISK bytes equal object bytes
 # (what R CMD build will package and cargo will compile).
-dirty0 <- strsplit(cap("git", c("status", "--porcelain"))$out, "\r?\n")[[1]]
-dirty_paths <- unique(sub("^.{1,2} *", "", sub("^"(.*)"$", "\\1", dirty0)))
-dirty_paths <- dirty_paths[nzchar(dirty_paths)]
+# Scope: ONLY package payload paths this probe must hash/build (never
+# untracked work, never the probe's own directory). Untracked '??' lines are
+# excluded outright; restoring TRACKED files to HEAD bytes is the point.
+dirty0 <- strsplit(cap("git", c("status", "--porcelain", "-uno",
+                                "--", "R", "src", "inst", "tests", "NAMESPACE",
+                                "DESCRIPTION"))$out, "\r?\n")[[1]]
+dirty0 <- dirty0[nzchar(dirty0)]
+dirty0 <- dirty0[!grepl("^\\?\\?", dirty0)]
+dirty_paths <- unique(sub("^.. +", "", dirty0))
 if (length(dirty_paths)) {
   for (chunk in split(dirty_paths, ceiling(seq_along(dirty_paths) / 50))) {
     cap("git", c("checkout", "--", chunk))
