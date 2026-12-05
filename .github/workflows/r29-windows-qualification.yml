@@ -62,6 +62,9 @@ jobs:
           toolchain: "1.85.0"
           targets: x86_64-pc-windows-gnu
 
+      - name: Exercise qualification controls before the native probe
+        run: Rscript tools/selftest_windows_qualification.R
+
       - name: Run the native Windows qualification probe
         run: Rscript tools/probes/r29-windows-qualification/run-windows-qualification.R
 

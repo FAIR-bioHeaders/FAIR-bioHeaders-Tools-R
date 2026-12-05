@@ -18,7 +18,8 @@ against the installed package from outside the source tree — the seven
 externally anchored SHA-512/256 vectors (identical constants as
 `tests/testthat/test-rust-digest.R`, sourced from `openssl`/CPython
 `hashlib`), the rule-R4 base64 shape, the extendr backend probe constant,
-complete routine registration (C core + all `wrap__*`), clean load→unload→
+complete registration (all ten C digest/stream/gzip routines plus the registered
+`bh_extendr` dispatcher, with all four Rust operations exercised), clean load→unload→
 reload, and the missing-artifact refusal (DLL renamed away ⇒ load fails,
 no silent fallback); plus the negative control that removing any required
 case forces the receipt status to FAIL.
@@ -30,6 +31,17 @@ registry matters, or any dependency retirement. `tools/selftest_windows_
 config.R` is the earlier MOCKED configuration control — a different
 artifact; this probe supersedes it for packaging evidence but neither
 claims the other's ground.
+
+The probe exports exact `HEAD` bytes into a disposable source tree before
+building, so checkout filters do not change the built bytes and the caller's
+tracked/untracked work is never removed or reset. Build, library and outside
+working directories are fresh; quoted paths with spaces are exercised. A failed
+install cannot be replaced by a pre-existing root archive or installed package.
+The subprocess runner checks the DLL registration table, explicitly proves both
+namespace and DLL removal before reload, and checks DLL renames succeeded before
+the missing-artifact control. Portable controls run before native qualification:
+`Rscript tools/selftest_windows_qualification.R`. Their success is not a Windows
+execution receipt.
 
 **Known residual gap:** GitHub's `windows-latest` image is the only Windows
 runner available to agents here; it is a native (non-emulated) AMD64

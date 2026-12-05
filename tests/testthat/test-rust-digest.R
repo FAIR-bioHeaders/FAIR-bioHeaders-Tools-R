@@ -148,3 +148,20 @@ test_that("vendored Rust lane is fully audited against its provenance manifest",
   stopifnot(file.copy(file.path(root,"PROVENANCE-RUST.json"),file.path(tmp,"PROVENANCE-RUST.json"),overwrite=TRUE))
   expect_identical(verify_rust_vendoring(tmp),character())
 })
+
+test_that("load guard requires all C routines in the actual registration table", {
+  dll <- getLoadedDLLs()[["FAIRbioHeadersTools"]]
+  registered <- getDLLRegisteredRoutines(dll)$.Call
+  ns <- asNamespace("FAIRbioHeadersTools")
+  need <- c("digest", "digest_len", "stream_new", "stream_scan", "stream_update",
+            "stream_value", "selftest", "gz_open", "gz_read", "gz_close", "bh_extendr")
+  expect_true(all(need %in% names(registered)))
+  guard <- get(".bh_require_native_registration", envir = ns)
+  expect_true(guard(registered, ns))
+  # Namespace bindings are still present: a missing registration must be caught
+  # from the table rather than accepted because get0(C_gz_*) is non-NULL.
+  for (name in c("gz_open", "gz_read", "gz_close")) {
+    expect_false(is.null(get0(paste0("C_", name), envir = ns)))
+    expect_error(guard(registered[names(registered) != name], ns), paste0("C_", name))
+  }
+})

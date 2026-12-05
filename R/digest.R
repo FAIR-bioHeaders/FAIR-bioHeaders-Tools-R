@@ -25,7 +25,7 @@ NULL
 # those objects rather than their names.
 .bh_native <- c(
   "digest", "digest_len", "stream_new", "stream_scan", "stream_update", "stream_value",
-  "selftest", "bh_extendr"
+  "selftest", "gz_open", "gz_read", "gz_close", "bh_extendr"
 )
 
 # An external pointer cannot be unclassed, so the stream handle keeps it in a list.
@@ -53,6 +53,21 @@ NULL
 # existence of those objects is verified in .onLoad; a build that is missing one
 # refuses to load rather than failing later inside a hash.
 
+.bh_require_native_registration <- function(registered, namespace) {
+  for (nm in .bh_native) {
+    if (!nm %in% names(registered) || is.null(get0(paste0("C_", nm), envir = namespace, inherits = FALSE))) {
+      stop(
+        "The compiled native routine C_", nm, " of this package is not registered in ",
+        "this build. Reinstall the package from source (it needs a C compiler). Do not ",
+        "work around this by substituting another hash function: a different algorithm ",
+        "yields a plausible checksum that is wrong for every file (docs/FORMAT.md R4).",
+        call. = FALSE
+      )
+    }
+  }
+  invisible(TRUE)
+}
+
 .onLoad <- function(libname, pkgname) {
   dll <- getLoadedDLLs()[[pkgname]]
   if (is.null(dll)) {
@@ -62,17 +77,7 @@ NULL
       call. = FALSE
     )
   }
-  for (nm in .bh_native) {
-    if (is.null(get0(paste0("C_", nm), envir = asNamespace(pkgname), inherits = FALSE))) {
-      stop(
-        "The compiled digest routine C_", nm, " of this package is not registered in ",
-        "this build. Reinstall the package from source (it needs a C compiler). Do not ",
-        "work around this by substituting another hash function: a different algorithm ",
-        "yields a plausible checksum that is wrong for every file (docs/FORMAT.md R4).",
-        call. = FALSE
-      )
-    }
-  }
+  .bh_require_native_registration(getDLLRegisteredRoutines(dll)$.Call, asNamespace(pkgname))
   code <- .Call(C_selftest)
   if (!identical(as.integer(code), 0L)) {
     stop(

@@ -1,4 +1,5 @@
 #!/usr/bin/env Rscript
+# SPDX-License-Identifier: MPL-2.0
 # Shared harness for the r29-windows probe: run-windows-qualification.R passes
 #   Rscript <this-file> <installed-lib-dir> <outside-cwd>
 # and each check prints its own OK marker. Kept separate from the probe itself
@@ -8,6 +9,9 @@ args <- commandArgs(trailingOnly = TRUE)
 lib <- args[[1]]; outside <- args[[2]]
 .libPaths(c(lib, .libPaths()))
 setwd(outside)
+stopifnot(dir.exists(file.path(lib, "FAIRbioHeadersTools")))
+stopifnot(identical(normalizePath(find.package("FAIRbioHeadersTools", lib.loc = lib)),
+                    normalizePath(file.path(lib, "FAIRbioHeadersTools"))))
 
 # NOTE: system2(env=) is ignored on Windows; the check selector arrives as
 # argument 3 (env kept as a Linux-dev convenience fallback only).
@@ -15,7 +19,7 @@ CHECK <- tolower(if (length(args) >= 3L) args[[3]] else Sys.getenv("BH_WIN_CHECK
 if (!nzchar(CHECK)) stop("no check selected")
 
 if (CHECK == "vectors") {
-  library(FAIRbioHeadersTools)
+  library(FAIRbioHeadersTools, lib.loc = lib)
   EXP <- c(
     "c672b8d1ef56ed28ab87c3622c5114069bdd3ad7b8f9737498d0c01ecef0967a",
     "53048e2681941ef99b2e29b76b4c7dabe4c2d0c634fc6d46e0e2f13107e7af23",
@@ -41,11 +45,13 @@ if (CHECK == "vectors") {
 }
 
 if (CHECK == "registration") {
-  library(FAIRbioHeadersTools)
+  library(FAIRbioHeadersTools, lib.loc = lib)
   dll <- getLoadedDLLs()[["FAIRbioHeadersTools"]]
   need_c <- c("digest", "digest_len", "stream_new", "stream_scan",
-              "stream_update", "stream_value", "selftest")
+              "stream_update", "stream_value", "selftest", "gz_open", "gz_read", "gz_close")
   ns <- asNamespace("FAIRbioHeadersTools")
+  registered <- getDLLRegisteredRoutines(dll)$.Call
+  stopifnot(all(c(need_c, "bh_extendr") %in% names(registered)))
   c_ok <- all(vapply(paste0("C_", need_c), function(s) !is.null(get0(s, envir = ns)), TRUE))
   # Rust lane reachable through the registered dispatcher (the only lookup
   # channel that exists identically on Windows): C_bh_extendr present AND a
@@ -58,11 +64,15 @@ if (CHECK == "registration") {
 }
 
 if (CHECK == "loadunload") {
-  library(FAIRbioHeadersTools)
+  library(FAIRbioHeadersTools, lib.loc = lib)
   a <- bh_sha512_256_b64(charToRaw("abc"))
+  dll_path <- getLoadedDLLs()[["FAIRbioHeadersTools"]][["path"]]
   detach("package:FAIRbioHeadersTools", unload = TRUE)
+  stopifnot(!"FAIRbioHeadersTools" %in% loadedNamespaces())
+  if ("FAIRbioHeadersTools" %in% names(getLoadedDLLs())) dyn.unload(dll_path)
+  stopifnot(!"FAIRbioHeadersTools" %in% names(getLoadedDLLs()))
   gc()
-  library(FAIRbioHeadersTools)
+  library(FAIRbioHeadersTools, lib.loc = lib)
   b <- bh_sha512_256_b64(charToRaw("abc"))
   stopifnot(identical(a, b), a == "UwSOJoGUHvmbLim3a0x9q+TC0MY0/G1G4OLxMQfnryM=")
   cat("LOAD-UNLOAD-OK\n")
@@ -71,7 +81,7 @@ if (CHECK == "loadunload") {
 if (CHECK == "missing") {
   # do NOT library()/loadNamespace first: a cached namespace would mask the
   # missing-DLL refusal we are trying to demonstrate. Locate files only.
-  f <- normalizePath(system.file(package = "FAIRbioHeadersTools"))
+  f <- normalizePath(system.file(package = "FAIRbioHeadersTools", lib.loc = lib))
   stopifnot(nzchar(f))
   badlib <- tempfile("badlib")
   dir.create(badlib, recursive = TRUE)
@@ -82,7 +92,7 @@ if (CHECK == "missing") {
 dlls <- list.files(file.path(dest, "libs"), pattern = "[.](dll|so|dylib)$",
                    full.names = TRUE, recursive = TRUE)
   stopifnot(length(dlls) >= 1L)
-  file.rename(dlls, paste0(dlls, ".disabled"))
+  stopifnot(all(file.rename(dlls, paste0(dlls, ".disabled"))))
   err <- tryCatch({
     loadNamespace("FAIRbioHeadersTools", lib.loc = badlib)
     NA_character_
@@ -90,3 +100,5 @@ dlls <- list.files(file.path(dest, "libs"), pattern = "[.](dll|so|dylib)$",
   stopifnot(!is.na(err))
   cat("MISSING-ARTIFACT-REFUSED:", substr(gsub("[[:space:]]+", " ", err), 1, 200), "\n")
 }
+
+if (!CHECK %in% c("vectors", "registration", "loadunload", "missing")) stop("unknown native check")
