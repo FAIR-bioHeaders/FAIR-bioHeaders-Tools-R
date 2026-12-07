@@ -1,5 +1,12 @@
 # Agent instructions
 
+## Repository agent skills
+
+- Claude Code discovers regular [project skill entry files](.claude/skills/) at the repository root. They point to the [maintained skill instructions](.agent/.claude/skills/). Windows R source builds must be able to copy this checkout, so these entries are regular files.
+- Start OpenCode at the repository root. [`.opencode/opencode.json`](.opencode/opencode.json) loads the [OpenCode skill entries](.agent/.opencode/skills/), which point to the shared instructions.
+- Use `k-rex` for K-State Research Exchange, `caltechdata` for CaltechDATA, `invenio-rdm` for another InvenioRDM instance, and `zenodo` for Zenodo. Repository guidance and maintainer decisions govern deposit and publication authority.
+- Shared review and fixture workflows: [`fair-bioheaders`](.agent/.claude/skills/fair-bioheaders/SKILL.md), [`requirements-review`](.agent/.claude/skills/requirements-review/SKILL.md), [`fixture-provenance`](.agent/.claude/skills/fixture-provenance/SKILL.md).
+
 ## Current repository context
 
 This is the R language client for the FAIR BioHeaders toolkit (`FAIRbioHeadersTools`).
