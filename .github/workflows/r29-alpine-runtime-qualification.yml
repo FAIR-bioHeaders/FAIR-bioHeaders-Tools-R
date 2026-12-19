@@ -1,0 +1,120 @@
+name: R29 Alpine runtime qualification (native arm64)
+
+# Repo-owned reproducible Alpine/musl acceptance path (Tools-R #29, David's
+# 2026-12-17 runtime direction). Runs on GitHub's NATIVE linux/arm64 hosted
+# runner (ubuntu-24.04-arm, no QEMU): builds the digest-pinned multi-stage
+# image from a clean checkout, installs the package with the OFFLINE vendored
+# engine build, then executes the packaged native-check harness OUTSIDE any
+# checkout against the installed library, with toolchain-absence, refusal and
+# reload controls. Debian slim stays the measured fallback with separate
+# receipts; nothing here extrapolates to amd64. No registry push (images are
+# built and discarded in the runner; only receipts/artifacts are uploaded).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/containers/r29-alpine/**'
+      - 'src/rust/**'
+      - 'DESCRIPTION'
+      - 'NAMESPACE'
+      - 'R/**'
+      - 'tests/**'
+      - '.github/workflows/r29-alpine-runtime-qualification.yml'
+  pull_request:
+    paths:
+      - 'tools/containers/r29-alpine/**'
+      - 'src/rust/**'
+      - 'DESCRIPTION'
+      - 'NAMESPACE'
+      - 'R/**'
+      - 'tests/**'
+      - '.github/workflows/r29-alpine-runtime-qualification.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  alpine-arm64:
+    name: build + installed acceptance (linux/arm64, musl)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 50
+    env:
+      BASE_PIN: alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Record native execution environment
+        run: |
+          set -eu
+          uname -a
+          test "$(uname -m)" = "aarch64"
+          echo "binfmt/emulation check:"
+          docker info --format '{{.Server.Version}}'
+          docker run --rm "$BASE_PIN" sh -c 'uname -sm; grep PRETTY /etc/os-release; ls /lib/ld-musl-aarch64.so.1; ldd --version 2>&1 | head -2'
+
+      - name: Build the digest-pinned multi-stage image
+        run: |
+          set -eu
+          docker build -f tools/containers/r29-alpine/Dockerfile --target test \
+            -t r29-alpine-repo:test . 2>&1 | tee "$RUNNER_TEMP/build.log"
+          grep -q "VENDOR-OK" "$RUNNER_TEMP/build.log"
+          grep -q "BUILDER-OK" "$RUNNER_TEMP/build.log"
+
+      - name: Execute installed-package qualification outside any checkout
+        run: |
+          set -eu
+          docker run --name qual --rm r29-alpine-repo:test 2>&1 | tee "$RUNNER_TEMP/qual.log"
+          grep -q "TOOLCHAIN-ABSENT-IN-RUNTIME" "$RUNNER_TEMP/qual.log"
+          for c in vectors registration loadunload missing; do
+            grep -q "CHECK $c: subprocess OK" "$RUNNER_TEMP/qual.log"
+          done
+          grep -q "RUNTIME-QUAL-OK" "$RUNNER_TEMP/qual.log"
+          grep -E "TESTTHAT totals" "$RUNNER_TEMP/qual.log"
+          grep -E "TESTTHAT totals" "$RUNNER_TEMP/qual.log" | grep -q "failed 0"
+          grep -E "TESTTHAT totals" "$RUNNER_TEMP/qual.log" | grep -q "skipped 0"
+
+      - name: Runtime stage carries no build tooling (image inventory)
+        run: |
+          set -eu
+          docker build -f tools/containers/r29-alpine/Dockerfile --target runtime \
+            -t r29-alpine-repo:runtime . >/dev/null
+          docker run --rm --network none r29-alpine-repo:runtime \
+            sh -c 'bad=""; for t in cargo rustc gcc g++ cc; do command -v "$t" >/dev/null 2>&1 && bad="$bad $t"; done; test -z "$bad" || { echo "PRESENT:$bad"; exit 1; }; command -v R >/dev/null'
+          echo "RUNTIME-MINIMAL-OK"
+          docker image inspect r29-alpine-repo:runtime --format 'runtime_size_bytes={{.Size}} runtime_id={{.Id}}'
+
+      - name: Collect receipts
+        run: |
+          set -eu
+          out="$RUNNER_TEMP/receipt"
+          mkdir -p "$out"
+          cid=$(docker create r29-alpine-repo:test)
+          docker cp "$cid:/out/head.txt" "$out"
+          docker cp "$cid:/out/pkg.txt" "$out"
+          docker cp "$cid:/out/vendor-verify.txt" "$out"
+          docker cp "$cid:/out/installed-so.txt" "$out"
+          docker cp "$cid:/out/harness-sha.txt" "$out"
+          docker cp "$cid:/out/jsonvalidate-version.txt" "$out"
+          docker rm "$cid" >/dev/null
+          cp "$RUNNER_TEMP/build.log" "$RUNNER_TEMP/qual.log" "$out/"
+          {
+            echo "run_sha256=$(sha256sum "$out/qual.log" | cut -d' ' -f1)"
+            echo "head=$(cat "$out/head.txt")"
+            echo "package=$(cat "$out/pkg.txt")"
+            echo "base_pin=$BASE_PIN"
+            docker image inspect r29-alpine-repo:runtime --format 'runtime_image={{.Id}} runtime_bytes={{.Size}}'
+            echo "checks_required=4 checks_executed=$(grep -c 'subprocess OK' "$out/qual.log") checks_skipped=0"
+            test "$(grep -c 'subprocess OK' "$out/qual.log")" = "4"
+            grep -E "TESTTHAT totals" "$out/qual.log" | tail -1
+          } | tee "$out/receipt-alpine-runtime.txt"
+          test "$(cat "$out/harness-sha.txt")" = "6cb76064db62872298175fd3e3ebbfc1c9db5382090197c4a370dc294f8fd6af"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: r29-alpine-runtime-qualification
+          path: ${{ runner.temp }}/receipt/
