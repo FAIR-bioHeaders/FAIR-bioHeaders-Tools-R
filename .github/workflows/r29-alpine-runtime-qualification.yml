@@ -53,7 +53,8 @@ jobs:
           uname -a
           test "$(uname -m)" = "aarch64"
           echo "binfmt/emulation check:"
-          docker info --format '{{.Server.Version}}'
+          echo "docker daemon version:"
+          docker version --format '{{.Server.Version}}'
           docker run --rm "$BASE_PIN" sh -c 'uname -sm; grep PRETTY /etc/os-release; ls /lib/ld-musl-aarch64.so.1; ldd --version 2>&1 | head -2'
 
       - name: Build the digest-pinned multi-stage image
