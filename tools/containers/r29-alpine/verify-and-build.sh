@@ -8,6 +8,15 @@ git rev-parse HEAD > /work/out/head.txt
 mkdir -p /work/src
 git -c core.autocrlf=false -c core.eol=lf archive --format=tar HEAD | tar -x -C /work/src
 
+# Alpine ships NO CRAN companion packages (Debian's r-cran-* apt sets do):
+# the vendor verifier itself needs digest+jsonlite, and the package Imports
+# need yaml as well. Build them from CRAN source first (R-package
+# dependencies only; the vendored Rust lane stays fully offline).
+Rscript -e 'options(warn=1); install.packages(c("digest","jsonlite","yaml"), repos="https://cloud.r-project.org", Ncpus=4)' > /work/out/rdeps-install.log 2>&1
+grep -q 'DONE (digest)' /work/out/rdeps-install.log
+grep -q 'DONE (jsonlite)' /work/out/rdeps-install.log
+grep -q 'DONE (yaml)' /work/out/rdeps-install.log
+
 Rscript /repo/tools/containers/r29-alpine/verify-vendor.R /repo /work/src | tee /work/out/vendor-verify.txt
 
 # jsonvalidate has no Alpine binary; build from CRAN against system V8/curl.
