@@ -208,7 +208,10 @@ NULL
 
     if (format == "fhgff3" && i == 1L) {
       s <- .bh_strip_term(shown)
-      if (!grepl("^##gff-version 3(\\.[0-9]+\\.[0-9]+)?[ \t]*$", s)) {
+      # G1 shape decided by the vendored engine (framing.rs, Tools-R #28
+      # slice 3); no R-side grammar copy. The terminator is irrelevant to
+      # both (the engine rstrips CR/LF itself), so `s` is byte-safe to pass.
+      if (!.bh_rust$gff_version_line(charToRaw(enc2utf8(s)))) {
         why <- c(why, "G1: line 1 is not '##gff-version 3' or '##gff-version 3.x.y'")
       }
       if (pref) why <- c(why, "G1: a #~ line may not be line 1")

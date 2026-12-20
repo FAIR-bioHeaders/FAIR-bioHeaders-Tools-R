@@ -44,6 +44,8 @@
   # NA must be handled R-side (charToRaw(NA) errors).
   assign("canonical_b64", function(bytes) .Call(C_bh_extendr, 4L, bytes), envir = .bh_rust)
   assign("checksum_line_strict", function(bytes) .Call(C_bh_extendr, 5L, bytes), envir = .bh_rust)
+  # G1 (FHGFF3 line 1) version-line predicate, same rules as above (slice 3).
+  assign("gff_version_line", function(bytes) .Call(C_bh_extendr, 6L, bytes), envir = .bh_rust)
   invisible(TRUE)
 }
 
@@ -76,7 +78,11 @@
     identical(.bh_rust$canonical_b64(charToRaw("")), FALSE) &&
     identical(.bh_rust$checksum_line_strict(charToRaw(paste0("checksum: ", b0))), TRUE) &&
     identical(.bh_rust$checksum_line_strict(charToRaw("checksum:B0")), FALSE) &&
-    identical(.bh_rust$checksum_line_strict(charToRaw(paste0("checksum: '", strrep("A", 43), "=\""))), FALSE)
+    identical(.bh_rust$checksum_line_strict(charToRaw(paste0("checksum: '", strrep("A", 43), "=\""))), FALSE) &&
+    identical(.bh_rust$gff_version_line(charToRaw("##gff-version 3")), TRUE) &&
+    identical(.bh_rust$gff_version_line(charToRaw("##gff-version 3.2.6\t")), TRUE) &&
+    identical(.bh_rust$gff_version_line(charToRaw("##gff-version 4")), FALSE) &&
+    identical(.bh_rust$gff_version_line(charToRaw("##gff-version 3.2")), FALSE)
   if (!isTRUE(pred_ok)) {
     stop(
       "the extendr rule-predicate self-test failed at load (ops 4/5: R4/R5 from ",
