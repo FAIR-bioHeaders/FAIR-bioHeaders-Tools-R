@@ -50,6 +50,23 @@ fn backend_probe() -> List {
     )
 }
 
+/// Docs/FORMAT.md rule R4: canonical padded base64 of a 32-byte SHA-512/256
+/// digest, decided by the engine's own `checksum::is_canonical_base64_digest`
+/// over exact UTF-8 bytes (Tools-R #28 slice 2). No R-side alphabet copy.
+#[extendr]
+fn is_canonical_base64_digest(value: Vec<u8>) -> bool {
+    fair_bioheaders_tools::checksum::is_canonical_base64_digest(&value)
+}
+
+/// Docs/FORMAT.md rule R5: the checksum line (root indentation, unquoted key,
+/// spacing and value shape) decided by the engine's
+/// `checksum::checksum_line_is_strict`. Input is the line WITHOUT the `;~` /
+/// `#~` prefix; the terminator may be absent (R strips it before calling).
+#[extendr]
+fn checksum_line_is_strict(line_without_prefix: Vec<u8>) -> bool {
+    fair_bioheaders_tools::checksum::checksum_line_is_strict(&line_without_prefix)
+}
+
 // Input-conversion failures inside extendr (e.g. a non-raw passed directly to
 // a wrap__ entry point) become native R error conditions, never values —
 // exercised in tests/testthat/test-rust-digest.R.
@@ -60,4 +77,6 @@ extendr_module! {
     fn digest_sha512_256_raw;
     fn digest_sha512_256_hex;
     fn backend_probe;
+    fn is_canonical_base64_digest;
+    fn checksum_line_is_strict;
 }

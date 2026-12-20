@@ -38,6 +38,12 @@
   assign("digest_raw", function(bytes) .Call(C_bh_extendr, 1L, bytes), envir = .bh_rust)
   assign("digest_hex", function(bytes) .Call(C_bh_extendr, 2L, bytes), envir = .bh_rust)
   assign("probe", function() .Call(C_bh_extendr, 3L, NULL), envir = .bh_rust)
+  # Rule predicates (Tools-R #28 slice 2): docs/FORMAT.md R4 canonical base64
+  # and R5 checksum-line shape, evaluated by the vendored engine's own
+  # checksum.rs over exact UTF-8 bytes. Callers pass charToRaw(enc2utf8(x));
+  # NA must be handled R-side (charToRaw(NA) errors).
+  assign("canonical_b64", function(bytes) .Call(C_bh_extendr, 4L, bytes), envir = .bh_rust)
+  assign("checksum_line_strict", function(bytes) .Call(C_bh_extendr, 5L, bytes), envir = .bh_rust)
   invisible(TRUE)
 }
 
@@ -58,6 +64,24 @@
       ", probe ", sQuote(as.character(got$probe_b64)), ", expected ", sQuote(expected),
       "); this build would compute checksums that match no real FAIR-bioHeaders file. ",
       "See docs/DIGEST.md and rust/PROVENANCE-RUST.json.",
+      call. = FALSE
+    )
+  }
+  # Rule-predicate operations (slice 2) must be present AND agree with the
+  # engine's checksum.rs on fixed vectors; a stale or mislinked library fails
+  # here at load rather than silently redefining R4/R5 acceptance later.
+  b0 <- paste0(strrep("A", 43), "=")
+  pred_ok <- identical(.bh_rust$canonical_b64(charToRaw(b0)), TRUE) &&
+    identical(.bh_rust$canonical_b64(charToRaw(paste0(strrep("A", 42), "B="))), FALSE) &&
+    identical(.bh_rust$canonical_b64(charToRaw("")), FALSE) &&
+    identical(.bh_rust$checksum_line_strict(charToRaw(paste0("checksum: ", b0))), TRUE) &&
+    identical(.bh_rust$checksum_line_strict(charToRaw("checksum:B0")), FALSE) &&
+    identical(.bh_rust$checksum_line_strict(charToRaw(paste0("checksum: '", strrep("A", 43), "=\""))), FALSE)
+  if (!isTRUE(pred_ok)) {
+    stop(
+      "the extendr rule-predicate self-test failed at load (ops 4/5: R4/R5 from ",
+      "docs/FORMAT.md); this build's linked engine does not answer the checksum ",
+      "rules as vendored in src/rust. Reinstall from source (Tools-R #28).",
       call. = FALSE
     )
   }

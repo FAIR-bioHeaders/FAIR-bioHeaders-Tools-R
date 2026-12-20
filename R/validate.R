@@ -207,12 +207,17 @@ bh_dialect_probe <- function() {
 
 # R4 runtime obligation, independent of immutable schema patterns. Extension
 # payloads are opaque: their arbitrary checksum properties are not header fields.
+# The canonicality decision itself is the vendored engine's (docs/FORMAT.md R4
+# via checksum.rs, Tools-R #28 slice 2): the NA-as-invalid outcome the shipped
+# perl-regex check produced is preserved explicitly, because charToRaw(NA)
+# errors and rule history pins NA to "not canonical", not to an error.
 .bh_canonical_checksums <- function(record) {
   out <- character()
   check <- function(value, location) {
-    if (is.character(value) && length(value) == 1L &&
-        !grepl("^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$", value, perl = TRUE))
-      out <<- c(out, paste0("R4: ", location, " is not canonical SHA-512/256 base64"))
+    if (is.character(value) && length(value) == 1L) {
+      ok <- !is.na(value) && .bh_rust$canonical_b64(charToRaw(enc2utf8(value)))
+      if (!ok) out <<- c(out, paste0("R4: ", location, " is not canonical SHA-512/256 base64"))
+    }
   }
   check(record$checksum, "/checksum")
   if (is.list(record$derivedFrom)) for (i in seq_along(record$derivedFrom)) {
