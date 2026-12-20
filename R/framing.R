@@ -324,23 +324,45 @@ NULL
 
   i <- cand[[1L]]
   l <- .bh_strip_term(.bh_c(frame$text[[i]], ""))
+  # Shape is decided by the vendored engine (docs/FORMAT.md R4/R5 via
+  # checksum.rs, Tools-R #28 slice 2), over exact UTF-8 bytes, with no R-side
+  # alphabet or grammar copy. One documented legacy carve-out below.
+  linewo <- substr(l, nchar(prefix) + 1L, .bhc_max)
+  ok <- .bh_rust$checksum_line_strict(charToRaw(enc2utf8(linewo))) ||
+    .bh_legacy_mismatched_quote(linewo)
   rest <- sub(paste0("^", prefix, " *checksum *:"), "", l)
-  if (grepl(paste0("^ +", .bh_b64_canonical, " *$"), rest)) {
-    value <- trimws(rest)
-  } else if (grepl(paste0("^ +[\"']", .bh_b64_canonical, "[\"'] *$"), rest)) {
-    value <- gsub("^['\"]|['\"]$", "", trimws(rest))
-  } else {
+  if (!ok) {
     return(list(
       ok = FALSE, index = i, value = NA_character_, root_indent = root_indent,
       why = paste0("R5: the checksum line holds more than the value: ", rest)
     ))
   }
+  value <- trimws(rest)
+  if (grepl("^['\"]", value)) value <- gsub("^['\"]|['\"]$", "", value)
   list(ok = TRUE, index = i, value = value, root_indent = root_indent, why = character())
 }
 
-# The 44-character canonical base64 of rules R4 and R5: 42 alphabet characters, one of
-# the 16 characters whose two unused low bits are zero, then the padding.
-.bh_b64_canonical <- "[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]="
+#' Legacy acceptance for MISMATCHED checksum-value quotes (`"b64'` / `'b64"`).
+#'
+#' The normative grammar (docs/FORMAT.md R5 ABNF) requires PAIRED quotes and
+#' the engine predicate rejects mismatches, but shipped R readers have
+#' accepted them ever since the framing rules landed, and bh_read()'s
+#' end-to-end behaviour (recorded in the #28 baseline characterization)
+#' shows the acceptance is observable: the value is extracted and verified
+#' like any other. This slice preserves accepted behaviour exactly: the
+#' probe carries no semantics of its own — it only requotes the trailing
+#' quote to match the leading one and lets the ENGINE decide the resulting
+#' shape. A stricter, grammar-faithful contract (and conformance vectors for
+#' the mismatch) is raised for the owning specification tracker on
+#' FAIR-bioHeaders/FAIR-bioHeaders-Tools-R#28; removing this carve-out is a
+#' deliberate, reviewed behaviour change, not a silent one.
+#' @noRd
+.bh_legacy_mismatched_quote <- function(linewo) {
+  q1 <- sub("^ *checksum *: +(['\"]).*$", "\\1", linewo)
+  if (!grepl("^['\"]$", q1)) return(FALSE)
+  alt <- sub("(['\"]) *$", q1, linewo)
+  !identical(alt, linewo) && .bh_rust$checksum_line_strict(charToRaw(enc2utf8(alt)))
+}
 
 #' The byte range rule R3 excludes from the hash: the checksum line and its terminator.
 #' @noRd
