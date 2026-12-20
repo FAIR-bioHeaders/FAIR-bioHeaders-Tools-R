@@ -85,9 +85,10 @@
     identical(.bh_rust$gff_version_line(charToRaw("##gff-version 3.2")), FALSE)
   if (!isTRUE(pred_ok)) {
     stop(
-      "the extendr rule-predicate self-test failed at load (ops 4/5: R4/R5 from ",
-      "docs/FORMAT.md); this build's linked engine does not answer the checksum ",
-      "rules as vendored in src/rust. Reinstall from source (Tools-R #28).",
+      "the extendr rule-predicate self-test failed at load (ops 4/5/6: R4/R5/G1 ",
+      "from docs/FORMAT.md); this build's linked engine does not answer the ",
+      "checksum and version-line rules as vendored in src/rust. Reinstall from ",
+      "source (Tools-R #28).",
       call. = FALSE
     )
   }
