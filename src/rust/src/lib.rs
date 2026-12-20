@@ -67,6 +67,14 @@ fn checksum_line_is_strict(line_without_prefix: Vec<u8>) -> bool {
     fair_bioheaders_tools::checksum::checksum_line_is_strict(&line_without_prefix)
 }
 
+/// Docs/FORMAT.md rule G1 (FHGFF3 line 1): `##gff-version 3`, optionally with
+/// a `.x.y` numeric suffix, then spaces/tabs only — decided by the engine's
+/// framing::is_gff3_version_line over exact UTF-8 bytes (Tools-R #28 slice 3).
+#[extendr]
+fn is_gff3_version_line(line: Vec<u8>) -> bool {
+    fair_bioheaders_tools::framing::is_gff3_version_line(&line)
+}
+
 // Input-conversion failures inside extendr (e.g. a non-raw passed directly to
 // a wrap__ entry point) become native R error conditions, never values —
 // exercised in tests/testthat/test-rust-digest.R.
@@ -79,4 +87,5 @@ extendr_module! {
     fn backend_probe;
     fn is_canonical_base64_digest;
     fn checksum_line_is_strict;
+    fn is_gff3_version_line;
 }

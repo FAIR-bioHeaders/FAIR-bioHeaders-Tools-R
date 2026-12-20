@@ -39,6 +39,7 @@ extern SEXP wrap__digest_sha512_256_hex(SEXP);
 extern SEXP wrap__backend_probe(void);
 extern SEXP wrap__is_canonical_base64_digest(SEXP);
 extern SEXP wrap__checksum_line_is_strict(SEXP);
+extern SEXP wrap__is_gff3_version_line(SEXP);
 
 /* .Call(bh_extendr, index, bytes) */
 SEXP bh_extendr(SEXP which, SEXP bytes) {
@@ -53,6 +54,7 @@ SEXP bh_extendr(SEXP which, SEXP bytes) {
     case 3: return wrap__backend_probe();
     case 4: return wrap__is_canonical_base64_digest(bytes);
     case 5: return wrap__checksum_line_is_strict(bytes);
+    case 6: return wrap__is_gff3_version_line(bytes);
     default: error("unknown extendr routine index %d", w);
   }
   return R_NilValue; /* not reached */
