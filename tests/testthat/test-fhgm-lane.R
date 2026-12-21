@@ -237,17 +237,19 @@ test_that("K1 carrier identity is decided by the one shared citation grammar, sl
   )
   expect_equal(selrm$rule, "V1") # selection answers the released-header question
   expect_equal(selrm$header_type, "FHGFF3")
-  # the probe of the shared grammar directly: same pattern pair from both layers
-  re <- FAIRbioHeadersTools:::.bh_release_url_re("fhgff3")
-  expect_true(grepl(re$w3id, "https://w3id.org/fair-bioheaders/fhgff3/v0.6.0/", perl = TRUE))
-  expect_true(grepl(re$w3id, "https://w3id.org/fair-bioheaders/fhgff3/v0.6.0", perl = TRUE))
-  expect_false(grepl(re$tag, paste0(
-    "https://raw.githubusercontent.com/FAIR-bioHeaders/FHR-Specification/",
-    "v0.6.0/fhgff3.json/"
-  ), perl = TRUE))
-  expect_identical(sub(re$w3id, "\\1", "https://w3id.org/fair-bioheaders/fhgff3/v0.5.0/"),
-    "v0.5.0"
-  )
+  # the probe of the shared grammar directly: same verdicts from both layers
+  # (slice 4 rewired the shared definition to .bh_citation_release, whose
+  # release FORM is the engine's op 7; the shapes asserted here are exactly
+  # the ones the previous pattern-pair probe pinned)
+  cr <- function(url) FAIRbioHeadersTools:::.bh_citation_release(
+    FAIRbioHeadersTools:::.bh_release_w3id_re("fhgff3"),
+    FAIRbioHeadersTools:::.bh_tagged_raw_re("fhgff3"), url)
+  expect_equal(cr("https://w3id.org/fair-bioheaders/fhgff3/v0.6.0/"), "v0.6.0")
+  expect_equal(cr("https://w3id.org/fair-bioheaders/fhgff3/v0.6.0"), "v0.6.0")
+  expect_true(is.na(cr("https://raw.githubusercontent.com/FAIR-bioHeaders/FHR-Specification/v0.6.0/fhgff3.json/")))
+  expect_equal(cr("https://raw.githubusercontent.com/FAIR-bioHeaders/FHR-Specification/v0.6.0/fhgff3.json"), "v0.6.0")
+  expect_equal(cr("https://w3id.org/fair-bioheaders/fhgff3/v0.5.0/"), "v0.5.0")
+  expect_true(is.na(cr("https://w3id.org/fair-bioheaders/fhgff3/main")))
 })
 
 test_that("an empty transport array is a rule-K1 violation, not a vacuous pass", {

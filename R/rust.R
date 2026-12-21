@@ -46,6 +46,8 @@
   assign("checksum_line_strict", function(bytes) .Call(C_bh_extendr, 5L, bytes), envir = .bh_rust)
   # G1 (FHGFF3 line 1) version-line predicate, same rules as above (slice 3).
   assign("gff_version_line", function(bytes) .Call(C_bh_extendr, 6L, bytes), envir = .bh_rust)
+  # Release-tag FORM (vN.N.N): engine selection::is_release (slice 4).
+  assign("is_release", function(bytes) .Call(C_bh_extendr, 7L, bytes), envir = .bh_rust)
   invisible(TRUE)
 }
 
@@ -82,13 +84,19 @@
     identical(.bh_rust$gff_version_line(charToRaw("##gff-version 3")), TRUE) &&
     identical(.bh_rust$gff_version_line(charToRaw("##gff-version 3.2.6\t")), TRUE) &&
     identical(.bh_rust$gff_version_line(charToRaw("##gff-version 4")), FALSE) &&
-    identical(.bh_rust$gff_version_line(charToRaw("##gff-version 3.2")), FALSE)
+    identical(.bh_rust$gff_version_line(charToRaw("##gff-version 3.2")), FALSE) &&
+    identical(.bh_rust$is_release(charToRaw("v0.6.0")), TRUE) &&
+    identical(.bh_rust$is_release(charToRaw("v10.0.110")), TRUE) &&
+    identical(.bh_rust$is_release(charToRaw("v1.2")), FALSE) &&
+    identical(.bh_rust$is_release(charToRaw("v1.2.3.4")), FALSE) &&
+    identical(.bh_rust$is_release(charToRaw("V1.2.3")), FALSE) &&
+    identical(.bh_rust$is_release(charToRaw("v1.2.3x")), FALSE)
   if (!isTRUE(pred_ok)) {
     stop(
-      "the extendr rule-predicate self-test failed at load (ops 4/5/6: R4/R5/G1 ",
-      "from docs/FORMAT.md); this build's linked engine does not answer the ",
-      "checksum and version-line rules as vendored in src/rust. Reinstall from ",
-      "source (Tools-R #28).",
+      "the extendr rule-predicate self-test failed at load (ops 4/5/6/7: R4/R5/G1/release ",
+      "form from docs/FORMAT.md and SCHEMA-VERSIONS.md); this build's linked engine does ",
+      "not answer the checksum, version-line and release-form rules as vendored in ",
+      "src/rust. Reinstall from source (Tools-R #28).",
       call. = FALSE
     )
   }

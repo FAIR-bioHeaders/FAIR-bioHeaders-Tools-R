@@ -24,37 +24,59 @@ NULL
 # One shared definition of what a REGISTERED release citation looks like, so the
 # released selection below and the FHGM K1 carrier test (R/fhgm.R) cannot drift:
 # they diverged at 2a6343f, where K1 refused `.../fhgff3/v0.6.0/` - a spelling the
-# selection layer has always accepted here (`/?` below) and that the checker's own
-# base registry explicitly registers (FHGM-Specification
+# selection layer has always accepted here (one optional trailing slash) and that
+# the checker's own base registry explicitly registers (FHGM-Specification
 # development/model/base-schemas.json lists each release's w3id URL "with and
 # without the trailing slash", plus the raw tag URL under both repository names).
-# The trailing-slash policy therefore exists exactly once: in .bh_w3id_release_re.
-.bh_release_tag_re <- "v[0-9]+\\.[0-9]+\\.[0-9]+"
+# The release-tag FORM itself is decided by the engine (selection::is_release,
+# op 7, Tools-R #28 slice 4); the trailing-slash POLICY (w3id accepts one, the
+# raw tag URL accepts none) is citation plumbing and lives exactly once here.
 .bh_spec_repo_re <- "(?:FHR|FAIR-bioHeaders)-Specification"
 
-#' The two anchored patterns naming a registered release of one type: the w3id
-#' release URL (trailing slash allowed) and the raw tag URL for `<type>.json` at
-#' that tag under either specification repository name (trailing slash NOT allowed -
-#' neither this selection nor the upstream registry admits one, and the pair of
-#' verdicts must agree, which test-fhgm-lane.R pins for exactly these patterns).
+#' Release-tag FORM decided by the engine, byte-exact (op 7). NA/non-character
+#' inputs are never a release form, matching the previous regex verdicts.
 #' @noRd
-.bh_release_url_re <- function(type) {
-  list(
-    w3id = paste0("^https://w3id\\.org/fair-bioheaders/", type, "/(",
-      .bh_release_tag_re, ")/?$"),
-    tag = paste0("^https://raw\\.githubusercontent\\.com/FAIR-bioHeaders/",
-      .bh_spec_repo_re, "/(", .bh_release_tag_re, ")/", type, "\\.json$")
-  )
+.bh_release_form <- function(text) {
+  is.character(text) && length(text) == 1L && !is.na(text) &&
+    .bh_rust$is_release(charToRaw(enc2utf8(text)))
+}
+
+#' The release a registered citation names, or NA when the URL answers to no
+#' registered shape: w3id release URL (its remainder, one optional trailing
+#' slash stripped, must have engine release form) or the raw tag URL for
+#' `<type>.json` at a release tag under either specification repository name
+#' (no trailing slash anywhere - neither this selection nor the upstream
+#' registry admits one, and the pair of verdicts must agree, which
+#' test-fhgm-lane.R pins for exactly these shapes).
+#' @noRd
+.bh_citation_release <- function(w3id_re, raw_re, url) {
+  m <- regmatches(url, regexec(w3id_re, url))[[1L]]
+  if (length(m)) {
+    cand <- sub("/$", "", m[[2L]])
+    if (.bh_release_form(cand)) return(cand)
+  }
+  m <- regmatches(url, regexec(raw_re, url))[[1L]]
+  if (length(m) && .bh_release_form(m[[2L]])) return(m[[2L]])
+  NA_character_
 }
 
 .bh_raw_re <- paste0(
   "^https://raw\\.githubusercontent\\.com/FAIR-bioHeaders/",
   .bh_spec_repo_re, "/(.+?)/(fhr|fhp|fhgff3)\\.json$"
 )
-.bh_w3id_re <- paste0(
-  "^https://w3id\\.org/fair-bioheaders/(fhr|fhp|fhgff3)/(",
-  .bh_release_tag_re, ")/?$"
-)
+# V3 w3id capture: type plus the whole remainder; RELEASE FORM (after at most
+# one trailing slash) is engine-decided. A remainder that is not release-shaped
+# leaves the whole pattern unmatched for selection purposes, exactly as before.
+.bh_w3id_re <- "^https://w3id\\.org/fair-bioheaders/(fhr|fhp|fhgff3)/(.*)$"
+# Raw citation of one type under either repository name (K1 and friends): the
+# greedy middle segment must itself be an engine-validated release form.
+.bh_tagged_raw_re <- function(type) {
+  paste0("^https://raw\\.githubusercontent\\.com/FAIR-bioHeaders/",
+    .bh_spec_repo_re, "/(.+)/", type, "\\.json$")
+}
+.bh_release_w3id_re <- function(type) {
+  paste0("^https://w3id\\.org/fair-bioheaders/", type, "/(.*)$")
+}
 .bh_types_by_file <- c(fhr = "FHR", fhp = "FHP", fhgff3 = "FHGFF3")
 
 #' Chooses the contract for a `schema` value.
@@ -129,7 +151,7 @@ bh_select <- function(value, schema_version = NULL, draft = FALSE) {
       }
       return(pick(file, reg$current, "V1"))
     }
-    if (grepl("^v[0-9]+\\.[0-9]+\\.[0-9]+$", ref)) {
+    if (.bh_release_form(ref)) {
       if (!ref %in% names(reg$releases)) {
         return(.bh_unsupported(value, .bh_type_name(file), "V4",
           paste0(.bh_type_name(file),
@@ -148,8 +170,9 @@ bh_select <- function(value, schema_version = NULL, draft = FALSE) {
 
   m <- regmatches(value, regexec(.bh_w3id_re, value))[[1L]]
   if (length(m)) {
+    release <- sub("/$", "", m[[3L]])
+    if (.bh_release_form(release)) {
     type <- m[[2L]]
-    release <- m[[3L]]
     if (!release %in% names(reg$releases)) {
       return(.bh_unsupported(value, .bh_type_name(type), "V4",
         paste0(.bh_type_name(type),
@@ -158,6 +181,7 @@ bh_select <- function(value, schema_version = NULL, draft = FALSE) {
                paste(bh_releases(.bh_type_name(type)), collapse = ", "), ")")))
     }
     return(pick(type, release, "V3"))
+    }
   }
 
   # V7: only a raw-main URL of the development repository that owns a draft type, and
