@@ -75,6 +75,17 @@ fn is_gff3_version_line(line: Vec<u8>) -> bool {
     fair_bioheaders_tools::framing::is_gff3_version_line(&line)
 }
 
+/// Release-tag FORM (`vN.N.N`, ASCII digits): decided by the engine's
+/// selection::is_release over exact bytes (Tools-R #28 slice 4). Bytes that
+/// are not valid UTF-8 are not a release, which matches the previous R
+/// regex's verdict for every input the reader can produce.
+#[extendr]
+fn selection_is_release(text: Vec<u8>) -> bool {
+    std::str::from_utf8(&text)
+        .map(fair_bioheaders_tools::selection::is_release)
+        .unwrap_or(false)
+}
+
 // Input-conversion failures inside extendr (e.g. a non-raw passed directly to
 // a wrap__ entry point) become native R error conditions, never values —
 // exercised in tests/testthat/test-rust-digest.R.
@@ -88,4 +99,5 @@ extendr_module! {
     fn is_canonical_base64_digest;
     fn checksum_line_is_strict;
     fn is_gff3_version_line;
+    fn selection_is_release;
 }

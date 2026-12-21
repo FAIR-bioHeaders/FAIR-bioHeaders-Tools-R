@@ -59,10 +59,9 @@ NULL
   # R/selection.R): the w3id release URL with or without its trailing slash, and the
   # raw tag URL under either repository name. K1 must not refuse a spelling the
   # selection layer of this same package accepts.
-  re <- .bh_release_url_re("fhgff3")
-  tag <- sub(re$w3id, "\\1", url)
-  tag <- sub(re$tag, "\\1", tag)
-  if (identical(tag, url)) {
+  tag <- .bh_citation_release(.bh_release_w3id_re("fhgff3"),
+                              .bh_tagged_raw_re("fhgff3"), url)
+  if (is.na(tag)) {
     return(paste0(
       "K1: the carrier cites ", url, ", which no registered FHGFF3 release answers ",
       "to (raw main, superseded releases and unregistered tags are refused; a ",
