@@ -1,6 +1,7 @@
 # Capability matrix: type × operation × serialization × contract version
 
-Status date: **2026-11-20**, after the user-requested development-pin refresh:
+Status date: **2026-12-22**, after the FHGM development-suite re-vendor (the FHT pin remains
+from the November 20 refresh):
 FHT contract `eb6c36d3` / 93-vector suite `e6ba1c73`; FHGM record contract
 `06176262` remains unchanged / 92-vector suite `42862d9d`.
 This file is generated from `bh_capability()` by `tools/render_capability_matrix.R`;
@@ -20,10 +21,10 @@ crediting rounded equality. This consumer limit is not a schema maximum. Schema 
 93-vector development suite has no `candidate-unreviewed` entries at this pin.
 FHGM compares base and checksum on all 92 vectors and the implemented K1/K2
 model scope on 36 (6 expected passes and 30 expected rejections). The other 56
-are explicitly not-run at the model layer with named gaps: K3 occurs in 8, K4
-in 18, K5 in 8, K6 in 21 and B1 in 3; categories overlap. Passing base/checksum
-or a record schema never substitutes for those missing predicates or a full
-model verdict. The new owning manifest distinguishes historical `layers.model`
+are explicitly not-run at the model layer with named reasons: K3 occurs in 8, K4
+in 18, K5 in 8, K6 in 21 and the distinct B1 carrier boundary in 4; categories
+overlap. Passing base/checksum or a record schema never substitutes for missing
+model predicates or earns a full model verdict. The new owning manifest distinguishes historical `layers.model`
 process outcomes from earned full-model evidence. This partial consumer reports
 its actual scope rather than inheriting a complete model pass from either.
 
@@ -57,7 +58,7 @@ compilation is not verified).
 | operation | serialization | contract versions | support | blocker | tracker |
 | --- | --- | --- | --- | --- | --- |
 | read_model_records | nested in fhgff3 via x-fhgm-models | historical draft pin (rule V7) | **draft-lane** | bh_fhgm_models() returns the transported records and bh_draft_pins() names the bytes they were read against; this build retains the historical extension draft; native FHGM 0.1 is published in specification v0.8.0. FHGM records carry no schema field, so the file is routed by its own FHGFF3 citation under V1-V3 and the lane selects only the contract applied to the records. Reads through the shared reader stay uninterpreted extension data (R15); this operation is the opt-in lane, warning on every call. | FHGM-Specification#8,FHGM-Specification#9,FAIR-bioHeaders-Specification#204 |
-| validate_model_records | nested in fhgff3 via x-fhgm-models | historical draft pin (rule V7) | **draft-lane** | bh_validate_fhgm() evaluates each record against the pinned draft contract (K2) plus the K1 transport rule (one or more records; no extension at all in an FHGFF3 1.0 header; and a carrier citation a registered FHGFF3 release answers to - raw main and unrecognised citation-version pairs are refused, while v0.5.0 with 1.1 and v0.6.0 with 1.1 or 1.2 are the recognised pairs, maintainer dual-base decision 2026-11-15), and reports the model verdict apart from the base FHGFF3 verdict. Of the 92 pinned development vectors, 36 are compared within K1/K2; 56 require unimplemented K3-K6 or B1 and are reported not-run. Of the 68 invalid vectors, 65 pass both base schema and checksum (66 pass base and 67 checksum individually); those layers alone do not earn a full model verdict. | FHGM-Specification#9 |
+| validate_model_records | nested in fhgff3 via x-fhgm-models | historical draft pin (rule V7) | **draft-lane** | bh_validate_fhgm() evaluates each record against the pinned draft contract (K2) plus the K1 transport rule (one or more records; no extension at all in an FHGFF3 1.0 header). Carrier selection is a B1 prerequisite: raw main and unrecognised citation-version pairs are refused, while v0.5.0 with 1.1 and v0.6.0 with 1.1 or 1.2 are the recognised pairs (maintainer dual-base decision 2026-11-15). It reports the model verdict apart from the base FHGFF3 verdict. Of the 92 pinned development vectors, 36 are compared within K1/K2; 56 require K3-K6 checks outside this implementation or exercise the B1 carrier boundary and are reported not-run at the model layer. Of the 68 invalid vectors, 65 pass both base schema and checksum (66 pass base and 67 checksum individually); those layers alone do not earn a full model verdict. | FHGM-Specification#9 |
 | check_model_id_uniqueness | nested in fhgff3 via x-fhgm-models | historical draft pin (rule V7) | **not-supported-yet** | K3 (modelId unique within one snapshot) is a cross-record check the draft checker performs and this package does not; the 8 vectors that turn on it are reported not-run by bh_draft_fhgm_vectors() | FHGM-Specification#9 |
 | resolve_feature_target | nested in fhgff3 via x-fhgm-models | historical draft pin (rule V7) | **not-supported-yet** | K4 needs the GFF3 feature layer - featureId as written matching the decoded ID of exactly one local gene row - which belongs to gff3-validator, not to this package; all 18 K4-dependent vectors are reported not-run because this build has no complete trustworthy feature inventory. No K4 or full-model pass is inferred from passing the record schema. | FHGM-Specification#9 |
 | check_reference_agreement | nested in fhgff3 via x-fhgm-models | historical draft pin (rule V7) | **not-supported-yet** | K5 compares each record's reference with the enclosing file's genome link and rejects a contradiction; that cross-record comparison is part of the draft checker and is not ported here - only the record's own shape is checked (K2); the 8 vectors that turn on it are reported not-run | FHGM-Specification#9 |

@@ -86,7 +86,7 @@ test_that("prose counts in capability matrix, README, and Rd files match the pin
     cap_fhgm$blocker,
     paste0("Of the ", n_fhgm_total, " pinned development vectors, ", n_fhgm_model,
            " are compared within K1/K2; ", n_fhgm_notrun,
-           " require unimplemented K3-K6 or B1 and are reported not-run"),
+           " require K3-K6 checks outside this implementation or exercise the B1 carrier boundary and are reported not-run"),
     fixed = TRUE
   )
 
@@ -144,7 +144,8 @@ test_that("docs/NATIVE-ACCEPTANCE.md cites the live golden digest and current co
     expect_match(txt, paste0("**", prov$draft_vectors$vectors, " FHT development vectors**"), fixed = TRUE)
     expect_match(txt, paste0("**", prov$draft_fhgm_vectors$vectors, " FHGM development vectors**"), fixed = TRUE)
     expect_match(txt, "base and checksum are compared on\nall 92, the model layer only on the 36", fixed = TRUE)
-    expect_match(txt, "The other 56\nturn on K3-K6 or B1 and are `not-run`", fixed = TRUE)
+    expect_match(txt, "The other 56\nturn on K3-K6 or the B1 carrier boundary and are `not-run`", fixed = TRUE)
+    expect_match(txt, "B1 boundary in 4", fixed = TRUE)
   }
 
   # Also check docs/STATUS.md, docs/DIGEST.md and docs/CAPABILITY-MATRIX.md when in checkout
@@ -160,7 +161,8 @@ test_that("docs/NATIVE-ACCEPTANCE.md cites the live golden digest and current co
     cap_txt <- paste(readLines(cap_doc, warn = FALSE), collapse = "\n")
     expect_match(cap_txt, "src/Makevars.win", fixed = TRUE)
     expect_match(cap_txt, "zlib", fixed = TRUE)
-    expect_match(cap_txt, "The other 56\nare explicitly not-run at the model layer with named gaps", fixed = TRUE)
+    expect_match(cap_txt, "The other 56\nare explicitly not-run at the model layer with named reasons", fixed = TRUE)
+    expect_match(cap_txt, "the distinct B1 carrier boundary in 4", fixed = TRUE)
   }
 })
 

@@ -141,8 +141,7 @@ bh_draft_fhgm_vectors <- function(suite = NULL, limit = NULL) {
         )
       } else {
         paste0(
-          "model layer needs rule(s) ", paste(beyond, collapse = "/"), ", which this ",
-          "package does not implement: ",
+          "outside the comparable model scope: ", paste(beyond, collapse = "/"), ": ",
           paste(vapply(unique(beyond), .bh_fhgm_rule_note, ""), collapse = "; "),
           ". The base and checksum layers this run can compare did agree, and they are ",
           "reported separately rather than folded into a model verdict (bh_capability(), ",
@@ -185,7 +184,7 @@ bh_draft_fhgm_vectors <- function(suite = NULL, limit = NULL) {
   K4 = "featureId as written matching the decoded ID of exactly one local gene row in the enclosing file (checker rule 2, which needs the GFF3 feature layer)",
   K5 = "record reference comparable with, and not contradicting, the file genome link (checker rule 3)",
   K6 = "predecessor pointer resolution against explicitly supplied prior snapshots (checker rule 4)",
-  B1 = "the boundary rule: a rejection reported here comes from base plus checksum rather than from a model-level gap, and this package states the two layers apart"
+  B1 = "the boundary rule: a carrier must first pass selection, base schema and checksum; this is not an unimplemented model predicate, and model evidence is not credited"
 )
 
 # A rule label the suite uses that this build has no note for is still a gap, and says so;
