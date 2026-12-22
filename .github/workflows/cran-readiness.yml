@@ -104,8 +104,11 @@ jobs:
           set -eu
           T=$(ls FAIRbioHeadersTools_*.tar.gz)
           R CMD check --as-cran "$T" | tee "$RUNNER_TEMP/ascheck.log" || true
-          LOG="${T%.tar.gz}.Rcheck/00check.log"
-          test -f "$LOG"
+          # R CMD check writes <package-name>.Rcheck (version STRIPPED) - the
+          # earlier ${T%.tar.gz} form computed a versioned dir, so test -f died
+          # before the gate ran (job red despite a clean log at b589162).
+          LOG="${T%%_*}.Rcheck/00check.log"
+          test -f "$LOG" || { echo "no 00check.log at $LOG" >&2; exit 1; }
           echo "=== 00check.log summary ==="
           grep -E "^\* checking .*(ERROR|WARNING|NOTE)|^Status" "$LOG" || true
           if grep -E "^\* checking.*ERROR" "$LOG"; then exit 1; fi
