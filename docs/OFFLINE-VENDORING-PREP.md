@@ -189,3 +189,52 @@ This prep package does not satisfy R #31. Handoff to R #31 requires:
 - Install/log artifacts: `tools/probes/r29-offline-vendor-qualification/out/`, `tools/probes/r29-offline-vendor-qualification/out-network-denial/`, `tools/probes/r29-offline-vendor-qualification/out-reproducibility/`
 
 All claims in this document are bounded by those receipts and the cited source files. Missing/NOT_RUN/unsupported cells are not passes.
+
+## Package-delivery findings and dispositions (2026-12-21, R #29 delivery slice)
+
+Measured against `R CMD check --as-cran` on the clean candidate at main `3aeeb1c`
+(full findings record: R #31 comment 7895790865):
+
+- **Removed from the source archive:** top-level `references/` and `scripts/`
+  (~46 KB unpacked). They are repository-CI control data executed by
+  `declared-references.yml` from a checkout; no shipped R code or test reads
+  them (every `.bh_find_repo_file()` lookup targets README/man/docs/tools).
+  (`.Rbuildignore` lines are plain regexes — R compiles every line, so
+  this rationale lives here rather than as comments in that file.)
+  This clears the only real `--as-cran` WARNING (non-standard top-level files).
+- **Kept by documented necessity — `src/rust/.cargo/config.toml`.** The hidden-
+  directory NOTE is legitimate and accepted: Makevars unpacks `vendor.tar.xz`
+  into `src/rust/vendor` and runs cargo with `--offline --locked` inside
+  `src/rust`; source replacement resolves through this file. Excluding it would
+  break the deterministic offline build the vendor lane exists to provide —
+  removing the NOTE by removing the file would be exactly the kind of silenced
+  diagnostic this list refuses. The vendor tree itself is deleted again by the
+  build rule and never enters the checked or installed tree.
+- **Kept by provenance — the >100-byte fixture paths.** The long-named members
+  are the upstream-pinned canonical-counterpart fixtures whose FILE NAMES and
+  digests are bound inside the shipped provenance manifests (retired-vector
+  `replacementFile` records). Renaming them to please the portability NOTE would
+  rewrite the historical identity of the fixtures the byte-checks attest to; the
+  GNU-tar longname extension stores them byte-exactly. Residual, documented.
+- **Kept by pin — the vendored engine's test corpus (~7 MB inside `src/`).**
+  The vendored tree is a verbatim tag-identical copy of core-v0.4.0 whose files
+  are digest-pinned by `src/rust/PROVENANCE-RUST.json` (92/92 verified on every
+  acceptance run). Trimming it is a future vendoring-manifest decision for the
+  core owners (R #28/#215), not a packaging tweak here. Measured composition of
+  the 13.36 MB archive: vendor.tar.xz 10.80 MB (required offline input),
+  engine corpus ≈7.0 MB unpacked inside `src/rust/engine/`, tests 1.81 MB
+  (shipped acceptance), inst 0.42 MB, everything else under 0.6 MB.
+- **Found, not silently patched — AppleDouble members inside `vendor.tar.xz`.**
+  The archive (428 crate dirs, 25,658 entries) carries macOS `._*` AppleDouble
+  companions created by the packaging host's tar at vendor-time. They are inert
+  for cargo's offline build (verified by every green acceptance run) but are
+  unnecessary packaged material. `vendor.tar.xz` is byte-pinned in
+  PROVENANCE-RUST.json (`vendor_archive_sha256 7b864803…`), so cleaning it
+  (COPYFILE_DISABLE=1 / `--no-mac-metadata`, regenerate, rotate the pin with its
+  `previous` history) is a vendoring-manifest change owned by the core lane
+  (R #28 vendoring / Tools #215) at the next deliberate core move — done alone
+  it would break the 92/92 vendor verification this file exists to guarantee.
+
+- **checkbashisms** is an environment tool-gap, not a package finding; a durable
+  Linux readiness job (`.github/workflows/cran-readiness.yml`) installs it and
+  runs `R CMD check --as-cran` so future claims rest on package evidence only.

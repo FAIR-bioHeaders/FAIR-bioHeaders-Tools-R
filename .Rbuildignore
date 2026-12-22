@@ -6,6 +6,8 @@
 ^taskcheck.*$
 ^\.rlib$
 ^tools$
+^references$
+^scripts$
 ^AGENTS.md$
 ^vector-report$
 ^\.git$
