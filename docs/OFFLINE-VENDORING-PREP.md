@@ -224,6 +224,17 @@ Measured against `R CMD check --as-cran` on the clean candidate at main `3aeeb1c
   the 13.36 MB archive: vendor.tar.xz 10.80 MB (required offline input),
   engine corpus ≈7.0 MB unpacked inside `src/rust/engine/`, tests 1.81 MB
   (shipped acceptance), inst 0.42 MB, everything else under 0.6 MB.
+- **Found, not silently patched — AppleDouble members inside `vendor.tar.xz`.**
+  The archive (428 crate dirs, 25,658 entries) carries macOS `._*` AppleDouble
+  companions created by the packaging host's tar at vendor-time. They are inert
+  for cargo's offline build (verified by every green acceptance run) but are
+  unnecessary packaged material. `vendor.tar.xz` is byte-pinned in
+  PROVENANCE-RUST.json (`vendor_archive_sha256 7b864803…`), so cleaning it
+  (COPYFILE_DISABLE=1 / `--no-mac-metadata`, regenerate, rotate the pin with its
+  `previous` history) is a vendoring-manifest change owned by the core lane
+  (R #28 vendoring / Tools #215) at the next deliberate core move — done alone
+  it would break the 92/92 vendor verification this file exists to guarantee.
+
 - **checkbashisms** is an environment tool-gap, not a package finding; a durable
   Linux readiness job (`.github/workflows/cran-readiness.yml`) installs it and
   runs `R CMD check --as-cran` so future claims rest on package evidence only.
