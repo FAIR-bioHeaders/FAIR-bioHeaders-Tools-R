@@ -347,8 +347,9 @@ jobs:
           # the vendored bytes against the registry pin before reading a single vector. The
           # literals below are a SECOND, independent statement of the same pins and counts:
           # drift in either place fails the job. 56 of the 92 vectors are deliberately NOT
-          # run at the model layer - their verdicts turn on checker rules K3-K6/B1 that this
-          # package does not implement - and an empty or shrinking model layer fails here.
+          # run at the model layer: their verdicts turn on unimplemented K3-K6 model checks
+          # or the B1 carrier selection/base schema/checksum boundary. An empty or shrinking
+          # comparable model layer fails here.
           # The suite is pinned by digest first and count second: the manifest digest and
           # the vector count are both asserted, because a count alone cannot see a step
           # that changes bytes without changing the count.
