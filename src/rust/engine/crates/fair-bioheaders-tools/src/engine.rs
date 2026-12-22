@@ -25,10 +25,179 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The piece size in-memory inputs are fed in: framing then never holds a
 /// whole multi-gigabyte input as one line buffer.
-const FEED_CHUNK: usize = 64 << 10;
+pub(crate) const FEED_CHUNK: usize = 64 << 10;
+
+/// The read size for an input given by path ([`InputSource::Path`]): the
+/// file is never held whole, only this much of it at a time.
+const READ_CHUNK: usize = 1 << 20;
 
 /// The C ABI version this engine implements.
-pub const ABI_VERSION: (u32, u32) = (0, 4);
+pub const ABI_VERSION: (u32, u32) = (0, 7);
+
+/// Where an input's bytes come from: a caller's buffer, or a file the engine
+/// opens and reads to its end in chunks, never holding it whole (ABI 0.6).
+/// Either way the bytes go through the same push stream, so a result read
+/// from a path is the result of the same bytes as a buffer.
+#[derive(Clone, Copy, Debug)]
+pub enum InputSource<'a> {
+    /// In-memory bytes, possibly gzip/BGZF compressed.
+    Bytes(&'a [u8]),
+    /// A regular file, opened once per call and read to its end. Opening or
+    /// reading it fails the call with [`EngineError::Io`] naming the path.
+    /// Anything else (a directory, a FIFO, a device, a socket) is
+    /// [`EngineError::InvalidArgument`] and is never opened, so a call never
+    /// blocks on a pipe with no writer or reads a device forever; a caller
+    /// with such an input reads it itself and passes the bytes.
+    Path(&'a Path),
+}
+
+impl<'a> From<&'a [u8]> for InputSource<'a> {
+    fn from(bytes: &'a [u8]) -> InputSource<'a> {
+        InputSource::Bytes(bytes)
+    }
+}
+
+impl<'a> From<&'a Path> for InputSource<'a> {
+    fn from(path: &'a Path) -> InputSource<'a> {
+        InputSource::Path(path)
+    }
+}
+
+/// An [`InputSource`] ready to read: a buffer, or a regular file opened.
+pub(crate) enum OpenSource<'a> {
+    Bytes(&'a [u8]),
+    File(std::fs::File, &'a Path),
+}
+
+/// A file's identity (device and inode on Unix), so a file opened again
+/// later in a call can be checked to be the one first opened.
+pub(crate) type FileId = Option<(u64, u64)>;
+
+/// Open `source`: a path must name a regular file. It is checked before it
+/// is opened (a FIFO or device is never opened, so `open` cannot block on
+/// one) and again on the opened file.
+pub(crate) fn open_source(
+    source: InputSource<'_>,
+) -> Result<(OpenSource<'_>, FileId), EngineError> {
+    let path = match source {
+        InputSource::Bytes(bytes) => return Ok((OpenSource::Bytes(bytes), None)),
+        InputSource::Path(path) => path,
+    };
+    let not_regular = || EngineError::InvalidArgument {
+        message: format!("{}: not a regular file", path.display()),
+    };
+    let before = std::fs::metadata(path).map_err(|e| EngineError::io_at(path, &e))?;
+    if !before.is_file() {
+        return Err(not_regular());
+    }
+    let file = std::fs::File::open(path).map_err(|e| EngineError::io_at(path, &e))?;
+    let after = file.metadata().map_err(|e| EngineError::io_at(path, &e))?;
+    if !after.is_file() || file_id(&before) != file_id(&after) {
+        return Err(not_regular());
+    }
+    Ok((OpenSource::File(file, path), file_id(&after)))
+}
+
+#[cfg(unix)]
+fn file_id(metadata: &std::fs::Metadata) -> FileId {
+    use std::os::unix::fs::MetadataExt;
+    Some((metadata.dev(), metadata.ino()))
+}
+
+#[cfg(not(unix))]
+fn file_id(_: &std::fs::Metadata) -> FileId {
+    None
+}
+
+/// Open and close every path of a call before any is read, so a missing,
+/// unreadable or non-regular file fails the call at once, not after the
+/// sources before it have been read. Returns each source's identity for
+/// [`reopen_source`]. Files are not held open meanwhile: a call may name
+/// thousands.
+pub(crate) fn check_sources<'a>(
+    sources: impl IntoIterator<Item = InputSource<'a>>,
+) -> Result<Vec<FileId>, EngineError> {
+    sources
+        .into_iter()
+        .map(|source| open_source(source).map(|(_, id)| id))
+        .collect()
+}
+
+/// Open `source` again for reading; a path must still name the file
+/// [`check_sources`] opened.
+pub(crate) fn reopen_source(
+    source: InputSource<'_>,
+    id: FileId,
+) -> Result<OpenSource<'_>, EngineError> {
+    let (open, now) = open_source(source)?;
+    if now != id {
+        if let InputSource::Path(path) = source {
+            return Err(EngineError::InvalidArgument {
+                message: format!("{}: replaced during the call", path.display()),
+            });
+        }
+    }
+    Ok(open)
+}
+
+/// Feed `reader` to `stream` 1 MiB at a time, to its end, or, with
+/// `stop_at_complete`, until the stream is [`Progress::Complete`]; then
+/// finish it.
+fn read_into<R: Read>(
+    mut stream: Verifier,
+    mut reader: R,
+    stop_at_complete: bool,
+) -> Result<Report, EngineError> {
+    let mut buffer = vec![0u8; 1 << 20];
+    loop {
+        let n = match reader.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(EngineError::io(&e)),
+        };
+        if stream.feed(&buffer[..n])? == Progress::Complete && stop_at_complete {
+            break;
+        }
+    }
+    stream.finish()
+}
+
+/// Call `each` with `source`'s bytes in pieces of at most [`FEED_CHUNK`],
+/// in order: a buffer's slices, or the file read [`READ_CHUNK`] at a time.
+/// `each` returns whether it wants more; reading stops when it does not (a
+/// stream that has failed ignores later bytes, so they are not read).
+pub(crate) fn for_each_chunk(
+    source: OpenSource<'_>,
+    mut each: impl FnMut(&[u8]) -> Result<bool, EngineError>,
+) -> Result<(), EngineError> {
+    match source {
+        OpenSource::Bytes(bytes) => {
+            for chunk in bytes.chunks(FEED_CHUNK) {
+                if !each(chunk)? {
+                    break;
+                }
+            }
+        }
+        OpenSource::File(mut file, path) => {
+            let mut buffer = vec![0u8; READ_CHUNK];
+            loop {
+                let n = match file.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(n) => n,
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(e) => return Err(EngineError::io_at(path, &e)),
+                };
+                for chunk in buffer[..n].chunks(FEED_CHUNK) {
+                    if !each(chunk)? {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
 
 /// Which checks to run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -105,12 +274,18 @@ pub enum LimitKind {
     ParentLinkParents,
     /// Bytes of one parent label in a parent-link call.
     ParentLinkLabelBytes,
+    /// Bytes a SeqCol collection may hold, as [`crate::seqcol::RECORD_BYTES`]
+    /// counts them (its names, sequence identifiers and lengths, and its
+    /// share of a result document). Separate from
+    /// [`LimitKind::InMemoryDecompressedBytes`], which does not bound a
+    /// collection.
+    SeqColMemoryBytes,
 }
 
 impl LimitKind {
     /// All kinds.
     /// New kinds are appended, so the C ABI's integer kinds stay stable.
-    pub const ALL: [LimitKind; 10] = [
+    pub const ALL: [LimitKind; 11] = [
         LimitKind::HeaderBytes,
         LimitKind::HeaderLines,
         LimitKind::YamlNodes,
@@ -121,6 +296,7 @@ impl LimitKind {
         LimitKind::ConsumerExactIntegerBits,
         LimitKind::ParentLinkParents,
         LimitKind::ParentLinkLabelBytes,
+        LimitKind::SeqColMemoryBytes,
     ];
 
     /// The snake-case name.
@@ -136,10 +312,11 @@ impl LimitKind {
             LimitKind::ConsumerExactIntegerBits => "consumer_exact_integer_bits",
             LimitKind::ParentLinkParents => "parent_link_parents",
             LimitKind::ParentLinkLabelBytes => "parent_link_label_bytes",
+            LimitKind::SeqColMemoryBytes => "seqcol_memory_bytes",
         }
     }
 
-    fn default_value(self) -> Option<u64> {
+    pub(crate) fn default_value(self) -> Option<u64> {
         Some(match self {
             LimitKind::HeaderBytes => 1 << 20,
             LimitKind::HeaderLines => 10_000,
@@ -150,6 +327,7 @@ impl LimitKind {
             LimitKind::ScalarBytes => 1 << 20,
             LimitKind::ParentLinkParents => 4096,
             LimitKind::ParentLinkLabelBytes => 4096,
+            LimitKind::SeqColMemoryBytes => 1 << 31,
             LimitKind::ConsumerExactIntegerBits => return None,
         })
     }
@@ -160,8 +338,12 @@ impl LimitKind {
 pub enum EngineError {
     /// Reading the input failed.
     Io {
-        /// Description.
+        /// Description (naming the path, when there is one).
         message: String,
+        /// The OS error number, when the OS reported one.
+        os_error: Option<i32>,
+        /// The file concerned, when there is one.
+        path: Option<std::path::PathBuf>,
     },
     /// The stream was cancelled.
     Cancelled,
@@ -185,12 +367,39 @@ pub enum EngineError {
         /// Description.
         message: String,
     },
+    /// The gzip decoder's memory could not be had (Tools#310): the host's
+    /// condition, never a verdict. Every caller with an out-of-memory error
+    /// reports it as that error ([`crate::gzip::decoder_memory`]); the C
+    /// ABI and the Wasm module as `FH_E_RANGE`, Python as `MemoryError`.
+    /// Displayed as the internal error it was carried as before this
+    /// variant, so every message is unchanged.
+    DecoderMemory(crate::gzip::DecoderMemory),
+}
+
+impl EngineError {
+    /// An I/O failure with no path.
+    pub fn io(error: &std::io::Error) -> EngineError {
+        EngineError::Io {
+            message: error.to_string(),
+            os_error: error.raw_os_error(),
+            path: None,
+        }
+    }
+
+    /// An I/O failure on `path`, named in the message.
+    pub fn io_at(path: &Path, error: &std::io::Error) -> EngineError {
+        EngineError::Io {
+            message: format!("{}: {error}", path.display()),
+            os_error: error.raw_os_error(),
+            path: Some(path.to_owned()),
+        }
+    }
 }
 
 impl std::fmt::Display for EngineError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            EngineError::Io { message } => write!(f, "I/O error: {message}"),
+            EngineError::Io { message, .. } => write!(f, "I/O error: {message}"),
             EngineError::Cancelled => f.write_str("cancelled"),
             EngineError::InvalidArgument { message } => write!(f, "invalid argument: {message}"),
             EngineError::IncompatibleProfile { message } => {
@@ -198,6 +407,7 @@ impl std::fmt::Display for EngineError {
             }
             EngineError::State { message } => write!(f, "invalid state: {message}"),
             EngineError::Internal { message } => write!(f, "internal error: {message}"),
+            EngineError::DecoderMemory(m) => write!(f, "internal error: {m}"),
         }
     }
 }
@@ -468,6 +678,53 @@ impl Engine {
         })
     }
 
+    /// Read one JSON (`Container::MetadataJson`) or YAML
+    /// (`Container::MetadataYaml`) document as a [`Value`] of any type, with
+    /// this engine's reader and YAML limits, as the parity tests read a
+    /// value they hand to [`Engine::genome_reference_result`] (the C ABI and
+    /// the Python binding pass a `genomeReference` this way). The bytes must
+    /// be UTF-8 with no byte order mark. An empty YAML stream is
+    /// [`Value::Null`] (PyYAML's `None`).
+    ///
+    /// A reader limit reached is [`HeaderReportError::Limit`](crate::HeaderReportError::Limit), so a caller
+    /// reports it as the comparison's own `limit` status, like a genome's.
+    /// Anything unreadable, or another container, is
+    /// [`HeaderReportError::Engine`](crate::HeaderReportError::Engine) with [`EngineError::InvalidArgument`]
+    /// and the reader's message.
+    pub fn read_document_value(
+        &self,
+        container: Container,
+        document: &[u8],
+    ) -> Result<Value, crate::header_report::HeaderReportError> {
+        use crate::header_report::HeaderReportError;
+        let invalid =
+            |message: String| HeaderReportError::Engine(EngineError::InvalidArgument { message });
+        guard(|| {
+            let text = std::str::from_utf8(document)
+                .map_err(|_| invalid("the document is not UTF-8".into()))?;
+            if text.starts_with('\u{feff}') {
+                return Err(invalid("the document starts with a byte order mark".into()));
+            }
+            let loaded = match container {
+                Container::MetadataJson => crate::json::load(text, self.yaml_limits()),
+                Container::MetadataYaml => crate::yaml::load(text, self.yaml_limits()),
+                _ => {
+                    return Err(invalid(
+                        "a document value is read as metadata-json or metadata-yaml".into(),
+                    ));
+                }
+            }
+            .map_err(|e| {
+                if crate::diagnostics::entry(e.code).code.starts_with("LIMIT.") {
+                    HeaderReportError::Limit(Box::new(Diagnostic::new(e.code, e.message)))
+                } else {
+                    invalid(e.message)
+                }
+            })?;
+            Ok(loaded.value.unwrap_or(Value::Null))
+        })
+    }
+
     /// A default engine (`python` profile).
     pub fn new() -> Result<Engine, EngineError> {
         EngineBuilder::new().build()
@@ -516,15 +773,22 @@ impl Engine {
         container: Container,
         input: &[u8],
     ) -> Result<Result<Box<Scan>, Diagnostic>, EngineError> {
+        self.scan_sequence_source(container, OpenSource::Bytes(input))
+    }
+
+    /// [`Engine::scan_sequence`] of a buffer or an opened file.
+    pub(crate) fn scan_sequence_source(
+        &self,
+        container: Container,
+        input: OpenSource<'_>,
+    ) -> Result<Result<Box<Scan>, Diagnostic>, EngineError> {
         if container.kind().is_none() {
             return Err(EngineError::InvalidArgument {
                 message: format!("{} is not a sequence container", container.as_str()),
             });
         }
         let mut stream = self.stream(Operation::Verify, container);
-        for chunk in input.chunks(FEED_CHUNK) {
-            stream.feed_all(chunk)?;
-        }
+        for_each_chunk(input, |chunk| Ok(stream.feed(chunk)? == Progress::NeedMore))?;
         stream.finish_scan()
     }
 
@@ -576,6 +840,25 @@ impl Engine {
         }
     }
 
+    /// [`Engine::verify_bytes`] in bounded memory: a bounded stream
+    /// ([`Verifier::bounded`]) fed the input in the same pieces, so the
+    /// report is [`Engine::verify_bytes`]'s whenever memory suffices, and
+    /// memory that runs out is [`VerifyError::OutOfMemory`].
+    pub fn try_verify_bytes(
+        &self,
+        op: Operation,
+        container: Container,
+        input: &[u8],
+    ) -> Result<Report, VerifyError> {
+        let mut stream = self.stream(op, container).bounded();
+        for chunk in input.chunks(FEED_CHUNK) {
+            if stream.try_feed(chunk)? == Progress::Complete && op == Operation::Validate {
+                break;
+            }
+        }
+        stream.try_finish()
+    }
+
     /// Read an in-memory input.
     pub fn verify_bytes(
         &self,
@@ -592,6 +875,31 @@ impl Engine {
         stream.finish()
     }
 
+    /// [`Engine::verify_bytes`] for `Operation::Verify` of a buffer or a file,
+    /// also returning the sequence scan the report was read from (one read
+    /// serves both).
+    pub(crate) fn verify_source_keeping_scan(
+        &self,
+        container: Container,
+        input: OpenSource<'_>,
+    ) -> Result<(Report, Option<KeptScan>), EngineError> {
+        let mut stream = self.stream(Operation::Verify, container);
+        // A Verify stream is Complete only once it has failed.
+        for_each_chunk(input, |chunk| Ok(stream.feed(chunk)? == Progress::NeedMore))?;
+        stream.finish_keeping_scan()
+    }
+
+    /// An `Operation::Verify` read of a buffer or a file, to its end.
+    pub(crate) fn verify_source(
+        &self,
+        container: Container,
+        input: OpenSource<'_>,
+    ) -> Result<Report, EngineError> {
+        let mut stream = self.stream(Operation::Verify, container);
+        for_each_chunk(input, |chunk| Ok(stream.feed(chunk)? == Progress::NeedMore))?;
+        stream.finish()
+    }
+
     /// Read from a reader: to its end for Verify; for Validate, only until the
     /// header block has ended ([`Progress::Complete`]), so no body bytes are
     /// read after the header (a live pipe is not waited on).
@@ -599,26 +907,13 @@ impl Engine {
         &self,
         op: Operation,
         container: Container,
-        mut reader: R,
+        reader: R,
     ) -> Result<Report, EngineError> {
-        let mut stream = self.stream(op, container);
-        let mut buffer = vec![0u8; 1 << 20];
-        loop {
-            let n = match reader.read(&mut buffer) {
-                Ok(0) => break,
-                Ok(n) => n,
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(e) => {
-                    return Err(EngineError::Io {
-                        message: e.to_string(),
-                    });
-                }
-            };
-            if stream.feed(&buffer[..n])? == Progress::Complete && op == Operation::Validate {
-                break;
-            }
-        }
-        stream.finish()
+        read_into(
+            self.stream(op, container),
+            reader,
+            op == Operation::Validate,
+        )
     }
 
     /// Read a file.
@@ -628,15 +923,76 @@ impl Engine {
         container: Container,
         path: &Path,
     ) -> Result<Report, EngineError> {
-        let file = std::fs::File::open(path).map_err(|e| EngineError::Io {
-            message: format!("{}: {e}", path.display()),
-        })?;
+        let file = std::fs::File::open(path).map_err(|e| EngineError::io_at(path, &e))?;
         self.verify_reader(op, container, file)
     }
 
     /// A push stream.
     pub fn stream(&self, op: Operation, container: Container) -> Verifier {
         Verifier::new(self.clone(), op, container)
+    }
+
+    /// A push stream for a Validate that frames and decodes the whole input,
+    /// as Verify does, instead of stopping at the end of the header block.
+    /// The report is Validate's (every layer except the checksum, which is
+    /// `not_run(not-requested)`; no digest is computed), so it has the shape
+    /// of a header-only Validate's report and does not record which of the
+    /// two produced it: the caller knows the operation it ran. Body findings are
+    /// included: a late FHR line (R10) and the transport's failures,
+    /// including gzip damage after the header block and its end-of-input
+    /// checks. The framing- and YAML-layer outcome and the metadata are
+    /// those of Verify on the same bytes, however they are split. This is
+    /// the scope of a toolkit read hook that keeps the Python reader's
+    /// behaviour (specs/006 clarification of 2026-11-28; specs/018).
+    /// [`Verifier::feed`] returns [`Progress::Complete`] only after a
+    /// failure, as for Verify.
+    pub fn validate_whole_stream(&self, container: Container) -> Verifier {
+        let mut stream = Verifier::new(self.clone(), Operation::Validate, container);
+        stream.whole_input = true;
+        stream
+    }
+
+    /// [`Engine::validate_whole_stream`] over a reader, read to its end, or
+    /// to its first failure (later bytes cannot change the report), as
+    /// [`Engine::verify_reader`] reads for Verify.
+    pub fn validate_whole_reader<R: Read>(
+        &self,
+        container: Container,
+        reader: R,
+    ) -> Result<Report, EngineError> {
+        read_into(self.validate_whole_stream(container), reader, true)
+    }
+
+    /// [`Engine::validate_whole_reader`] over a file opened as
+    /// [`Engine::verify_path`] opens it: whatever it names is read (a FIFO
+    /// or `/dev/stdin` to its end; a directory fails with the read's I/O
+    /// error), so the three operations treat a path alike.
+    pub fn validate_whole_path(
+        &self,
+        container: Container,
+        path: &Path,
+    ) -> Result<Report, EngineError> {
+        let file = std::fs::File::open(path).map_err(|e| EngineError::io_at(path, &e))?;
+        self.validate_whole_reader(container, file)
+    }
+
+    /// [`Engine::validate_whole_stream`] over a buffer or a regular file
+    /// (an [`InputSource`] path must name a regular file, as in a batch),
+    /// read to its end, or to its first failure (later bytes cannot change
+    /// the report). For any path, as Verify reads it, use
+    /// [`Engine::validate_whole_path`].
+    pub fn validate_whole(
+        &self,
+        container: Container,
+        input: InputSource<'_>,
+    ) -> Result<Report, EngineError> {
+        let (source, _) = open_source(input)?;
+        let mut stream = self.validate_whole_stream(container);
+        for_each_chunk(
+            source,
+            |chunk| Ok(stream.feed(chunk)? == Progress::NeedMore),
+        )?;
+        stream.finish()
     }
 
     #[cfg(feature = "fault-injection")]
@@ -655,7 +1011,9 @@ pub enum Progress {
     /// the host may stop reading and call [`Verifier::finish`]. Later bytes are
     /// then not read: they are not checked for late header lines, and the
     /// transport's end-of-input checks (gzip trailer, truncation) are not part
-    /// of a Validate result. For Verify it is returned only after a failure.
+    /// of a Validate result. For Verify, and for a Validate of the whole input
+    /// ([`Engine::validate_whole_stream`]), it is returned only after a
+    /// failure.
     Complete,
 }
 
@@ -705,7 +1063,91 @@ pub struct Verifier {
     cancelled: Arc<AtomicBool>,
     state: StreamState,
     since_check: u64,
+    /// Bytes of the undecided buffer already found blank (sniffing).
+    sniffed: usize,
+    /// Whether `evaluate` keeps the sequence scan it read
+    /// ([`Verifier::finish_keeping_scan`]), and the scan kept.
+    keep_scan: bool,
+    kept: Option<KeptScan>,
+    /// A Validate stream that frames and decodes the whole input
+    /// ([`Engine::validate_whole_stream`]), not the header block only.
+    whole_input: bool,
+    /// Whether the stream's memory is bounded ([`Verifier::bounded`]), and
+    /// whether a fallible allocation of a bounded stream failed.
+    bounded: bool,
+    out_of_memory: bool,
+    /// Whether a chunk was fed ([`Verifier::bounded`] must come before).
+    fed: bool,
 }
+
+/// Why a bounded read ([`Verifier::bounded`]) gave no report.
+#[derive(Clone, Debug)]
+pub enum VerifyError {
+    /// A call failure, as [`Verifier::feed`] and [`Verifier::finish`] give it.
+    Engine(EngineError),
+    /// Memory ran out: a condition of the host, not of the input (with more
+    /// memory the same input gives its report). The bindings report it as a
+    /// call failure (`FH_E_RANGE`) with this message.
+    OutOfMemory(String),
+}
+
+impl From<EngineError> for VerifyError {
+    fn from(error: EngineError) -> VerifyError {
+        match crate::gzip::decoder_memory(&error) {
+            Some(message) => VerifyError::OutOfMemory(message),
+            None => VerifyError::Engine(error),
+        }
+    }
+}
+
+impl std::fmt::Display for VerifyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            VerifyError::Engine(e) => e.fmt(f),
+            VerifyError::OutOfMemory(m) => f.write_str(m),
+        }
+    }
+}
+
+impl std::error::Error for VerifyError {}
+
+/// Working room a bounded read ([`Verifier::bounded`]) reserves and releases
+/// before each feed and before the end of its input, in Wasm only (where
+/// memory only grows; combine's `room::RESERVED`): for what those steps
+/// allocate infallibly (the gzip decoder, about 110 KiB, made at the first
+/// push of a gzip input, and its pieces; the framer's few bytes of state; a
+/// diagnostic; the binding's result).
+pub const VERIFY_ROOM: usize = 256 << 10;
+
+/// Room a bounded read charges per byte of the GFF3 directives it keeps
+/// (names and decoded values, up to 3 bytes a byte of a 64 KiB line),
+/// beside the header block's: an FHGFF3 record's directive warnings quote
+/// the values in messages that grow by doubling (review of #322). Measured
+/// in Node: four 64 KiB directive lines of invalid UTF-8 quoted in warnings
+/// trap without it and fit with 2 bytes a byte; 4 leaves a margin.
+const PER_DIRECTIVE_BYTE: usize = 4;
+
+/// [`EngineError::State`] for [`Verifier::feed`] or [`Verifier::finish`] of
+/// a bounded stream.
+fn bounded_misuse() -> EngineError {
+    EngineError::State {
+        message: "a bounded stream is read with try_feed and try_finish".into(),
+    }
+}
+
+/// The message of [`VerifyError::OutOfMemory`] for the input's pieces.
+fn verify_out_of_memory() -> VerifyError {
+    VerifyError::OutOfMemory(
+        "memory ran out reading the input (the header block, or the room to read a piece of \
+         it); use a host with more memory"
+            .to_owned(),
+    )
+}
+
+/// A sequence scan an evaluation read, with the sequence kind it was read as,
+/// or the decoding, framing or limit failure that stopped it (with the kind
+/// when it was known).
+pub(crate) type KeptScan = (Option<Kind>, Result<Box<Scan>, Diagnostic>);
 
 impl Verifier {
     fn new(engine: Engine, op: Operation, container: Container) -> Verifier {
@@ -719,7 +1161,44 @@ impl Verifier {
             cancelled: Arc::new(AtomicBool::new(false)),
             state: StreamState::Open,
             since_check: 0,
+            sniffed: 0,
+            keep_scan: false,
+            kept: None,
+            whole_input: false,
+            bounded: false,
+            out_of_memory: false,
+            fed: false,
         }
+    }
+
+    /// Bound the stream's memory (spec 017 T013h): what it keeps grows
+    /// fallibly (the sniffing and undecided buffers, a metadata input, the
+    /// framer's header lines, the scan's copies), and a chunk is framed in
+    /// place rather than copied. [`Verifier::try_feed`] and
+    /// [`Verifier::try_finish`] then return [`VerifyError::OutOfMemory`]
+    /// where memory runs out, rather than abort. In Wasm (combine's
+    /// `room::RESERVED`) each feed and the end of input first reserve and
+    /// release [`VERIFY_ROOM`], and the evaluation reserves room for the
+    /// record read from the header block (by its size, nodes and numbers'
+    /// exponents, as combine charges a metadata read) and arms the record
+    /// checks' room (combine's `room::SchemaRoom`). The report is the
+    /// unbounded stream's whenever memory suffices. Call it before the
+    /// first feed (a debug build asserts it). A bounded stream is read only
+    /// with [`Verifier::try_feed`] and [`Verifier::try_finish`]:
+    /// [`Verifier::feed`] and [`Verifier::finish`] refuse it
+    /// ([`EngineError::State`]), since they could not report memory that
+    /// ran out, and their report would be read from an incomplete input.
+    pub fn bounded(mut self) -> Verifier {
+        debug_assert!(!self.fed, "Verifier::bounded after the first feed");
+        self.bounded = true;
+        self
+    }
+
+    /// Whether this stream reads only up to the end of the header block:
+    /// a Validate stream, unless it was made by
+    /// [`Engine::validate_whole_stream`].
+    fn header_only(&self) -> bool {
+        self.op == Operation::Validate && !self.whole_input
     }
 
     /// A handle that cancels this stream.
@@ -727,8 +1206,18 @@ impl Verifier {
         CancelHandle(self.cancelled.clone())
     }
 
-    /// Feed one chunk.
+    /// Feed one chunk. A bounded stream ([`Verifier::bounded`]) is fed with
+    /// [`Verifier::try_feed`] instead: here it is [`EngineError::State`].
     pub fn feed(&mut self, chunk: &[u8]) -> Result<Progress, EngineError> {
+        if self.bounded {
+            return Err(bounded_misuse());
+        }
+        self.feed_checked(chunk)
+    }
+
+    /// [`Verifier::feed`] of either kind of stream.
+    fn feed_checked(&mut self, chunk: &[u8]) -> Result<Progress, EngineError> {
+        self.fed = true;
         if matches!(self.state, StreamState::Poisoned) {
             return Err(EngineError::State {
                 message: "the stream failed internally and cannot be used".into(),
@@ -746,8 +1235,36 @@ impl Verifier {
         }
     }
 
-    fn feed_all(&mut self, chunk: &[u8]) -> Result<(), EngineError> {
-        self.feed(chunk).map(|_| ())
+    /// [`Verifier::feed`] of a bounded stream ([`Verifier::bounded`]): memory
+    /// that runs out is [`VerifyError::OutOfMemory`], and the stream must
+    /// not be used after it.
+    pub fn try_feed(&mut self, chunk: &[u8]) -> Result<Progress, VerifyError> {
+        if !self.bounded {
+            return Err(VerifyError::Engine(EngineError::State {
+                message: "Verifier::try_feed on a stream that is not bounded".into(),
+            }));
+        }
+        if self.out_of_memory {
+            return Err(verify_out_of_memory());
+        }
+        // An empty chunk, or one after the read's verdict, reads nothing:
+        // it needs no room (review of #322).
+        if !chunk.is_empty() && self.failure.is_none() && !self.room(VERIFY_ROOM) {
+            self.out_of_memory = true;
+            return Err(verify_out_of_memory());
+        }
+        let progress = self.feed_checked(chunk)?;
+        if self.out_of_memory {
+            return Err(verify_out_of_memory());
+        }
+        Ok(progress)
+    }
+
+    /// Reserve and release `bytes` (a bounded stream in Wasm only):
+    /// whether they could be had.
+    fn room(&self, bytes: usize) -> bool {
+        !(self.bounded && crate::combine::room::RESERVED)
+            || crate::strip::reserve_and_release(bytes)
     }
 
     fn check_cancel(&self) -> Result<(), EngineError> {
@@ -767,15 +1284,13 @@ impl Verifier {
     }
 
     fn validate_header_complete(&self) -> bool {
-        self.op == Operation::Validate
+        self.header_only()
             && matches!(&self.body, Body::Sequence { framer, .. } if framer.header_done())
     }
 
     fn progress(&self) -> Progress {
         match &self.body {
-            Body::Sequence { framer, .. }
-                if self.op == Operation::Validate && framer.header_done() =>
-            {
+            Body::Sequence { framer, .. } if self.header_only() && framer.header_done() => {
                 Progress::Complete
             }
             _ if self.failure.is_some() => Progress::Complete,
@@ -792,7 +1307,24 @@ impl Verifier {
             return Ok(());
         }
         if let Transport::Sniff(buffer) = &mut self.transport {
+            // In a bounded stream, a chunk that decides the transport by
+            // itself is routed in place (pushed as the buffer would have
+            // been: the same bytes in one piece), not copied. An unbounded
+            // stream copies it as before, so its allocations, and so the
+            // heap other calls' reserved rooms meet in Wasm, are unchanged.
+            if let Some(c) = chunk.filter(|c| self.bounded && buffer.is_empty() && c.len() >= 2) {
+                self.transport = if c.starts_with(&gzip::MAGIC) {
+                    Transport::Gzip(self.gzip_decoder()?)
+                } else {
+                    Transport::Plain
+                };
+                return self.transport_push(Some(c));
+            }
             if let Some(c) = chunk {
+                if self.bounded && buffer.try_reserve(c.len()).is_err() {
+                    self.out_of_memory = true;
+                    return Ok(());
+                }
                 buffer.extend_from_slice(c);
                 if buffer.len() < 2 {
                     return Ok(());
@@ -800,7 +1332,7 @@ impl Verifier {
             }
             let buffer = std::mem::take(buffer);
             self.transport = if buffer.starts_with(&gzip::MAGIC) {
-                Transport::Gzip(Box::default())
+                Transport::Gzip(self.gzip_decoder()?)
             } else {
                 Transport::Plain
             };
@@ -823,7 +1355,9 @@ impl Verifier {
                     // The sink stops the decoder once a Validate header block
                     // has ended, so the rest of this chunk is not decoded.
                     let mut sink = |piece: &[u8]| -> Result<(), Option<EngineError>> {
-                        if self.validate_header_complete() {
+                        // A bounded stream that ran out of memory decodes
+                        // no further.
+                        if self.validate_header_complete() || self.out_of_memory {
                             return Err(None);
                         }
                         self.body_push(Some(piece)).map_err(Some)
@@ -855,6 +1389,19 @@ impl Verifier {
         result
     }
 
+    /// A gzip decoder, its memory allocated fallibly (Tools#310). When it
+    /// does not fit the read fails with the decoder's message, which
+    /// [`VerifyError`] (and every binding) reports as running out of memory,
+    /// never a verdict; the stream cannot be used after it (its first bytes
+    /// were taken).
+    fn gzip_decoder(&mut self) -> Result<Box<gzip::Decoder>, EngineError> {
+        gzip::Decoder::try_new().map(Box::new).map_err(|e| {
+            self.out_of_memory = self.bounded;
+            self.state = StreamState::Poisoned;
+            EngineError::DecoderMemory(e)
+        })
+    }
+
     fn fail(&mut self, diagnostic: Diagnostic) {
         if self.failure.is_none() {
             self.failure = Some(diagnostic);
@@ -862,7 +1409,7 @@ impl Verifier {
     }
 
     fn body_push(&mut self, chunk: Option<&[u8]>) -> Result<(), EngineError> {
-        if self.failure.is_some() {
+        if self.failure.is_some() || self.out_of_memory {
             return Ok(());
         }
         if let Some(c) = chunk {
@@ -873,48 +1420,38 @@ impl Verifier {
             }
         }
         if let Body::Undecided(buffer) = &mut self.body {
-            if let Some(c) = chunk {
-                buffer.extend_from_slice(c);
-                if buffer.len() < 16 {
-                    return Ok(());
+            // In a bounded stream, a piece that decides the container by
+            // itself (any piece for a named container) is framed in place:
+            // the same bytes in one piece, as the buffer would have held
+            // them, not copied. An unbounded stream copies it as before.
+            let in_place = chunk.filter(|c| {
+                self.bounded
+                    && !c.is_empty()
+                    && buffer.is_empty()
+                    && (self.container != Container::Auto || sniff_ready(c, &mut self.sniffed))
+            });
+            let buffer = if let Some(c) = in_place {
+                self.start_body(c);
+                return self.body_push(Some(c));
+            } else {
+                if let Some(c) = chunk {
+                    if self.bounded && buffer.try_reserve(c.len()).is_err() {
+                        self.out_of_memory = true;
+                        return Ok(());
+                    }
+                    buffer.extend_from_slice(c);
+                    // Only sniffing needs a start. A named container starts
+                    // framing at once, as strip and SeqCol do, so a late line
+                    // in the first 16 decoded bytes is found before a gzip
+                    // fault after it (review of #289).
+                    if self.container == Container::Auto && !sniff_ready(buffer, &mut self.sniffed)
+                    {
+                        return Ok(());
+                    }
                 }
-            }
-            let buffer = std::mem::take(buffer);
-            let container = match self.container {
-                Container::Auto => sniff(&buffer),
-                other => other,
+                std::mem::take(buffer)
             };
-            self.container = container;
-            let limits = &self.engine.inner.limits;
-            let op = self.op;
-            self.body = match container.kind() {
-                Some(kind) => Body::Sequence {
-                    kind,
-                    framer: Box::new({
-                        let framer = Framer::new(
-                            kind,
-                            limits.get(LimitKind::HeaderBytes).unwrap_or(u64::MAX),
-                            limits.get(LimitKind::HeaderLines).unwrap_or(u64::MAX),
-                        )
-                        .with_memory_limit(
-                            limits
-                                .get(LimitKind::InMemoryDecompressedBytes)
-                                .unwrap_or(u64::MAX),
-                        );
-                        // Validate is header-only (decision of 2026-11-28).
-                        if op == Operation::Validate {
-                            framer.header_only()
-                        } else {
-                            framer
-                        }
-                    }),
-                    scan: Box::new(Scan::new(kind)),
-                },
-                None => Body::Metadata {
-                    json: container == Container::MetadataJson,
-                    buffer: Vec::new(),
-                },
-            };
+            self.start_body(&buffer);
             if !buffer.is_empty() {
                 self.body_push(Some(&buffer))?;
             }
@@ -939,11 +1476,15 @@ impl Verifier {
         match &mut self.body {
             Body::Sequence { framer, scan, .. } => {
                 let mut sink = |part: Part<'_>| scan.part(&part);
-                if let Err(FramingError {
+                let pushed = framer.push(chunk, &mut sink);
+                if framer.out_of_memory() || scan.out_of_memory() {
+                    // Not a verdict: a bounded stream's memory ran out.
+                    self.out_of_memory = true;
+                } else if let Err(FramingError {
                     code,
                     message,
                     line,
-                }) = framer.push(chunk, &mut sink)
+                }) = pushed
                 {
                     let mut d = Diagnostic::new(code, message);
                     if let Some(line) = line {
@@ -954,8 +1495,19 @@ impl Verifier {
             }
             Body::Metadata { buffer, .. } => {
                 if let Some(c) = chunk {
+                    if self.bounded && buffer.try_reserve(c.len()).is_err() {
+                        self.out_of_memory = true;
+                        return Ok(());
+                    }
                     buffer.extend_from_slice(c);
-                    if buffer.len() as u64 > metadata_limit {
+                    // Both limits count the buffered bytes, so of the two
+                    // the one crossed at the earlier byte is reported
+                    // (metadata_bytes when the same byte crosses both),
+                    // however the input is split (Tools#319).
+                    let held = buffer.len() as u64;
+                    if held > metadata_limit
+                        && (held <= memory_limit || metadata_limit <= memory_limit)
+                    {
                         failure = Some(Diagnostic::new(
                             Code::LimitMetadataBytes,
                             format!(
@@ -963,7 +1515,7 @@ impl Verifier {
                                 metadata_limit >> 20
                             ),
                         ));
-                    } else if buffer.len() as u64 > memory_limit {
+                    } else if held > memory_limit {
                         failure = Some(Diagnostic::new(
                             Code::LimitDecompressed,
                             format!(
@@ -981,9 +1533,68 @@ impl Verifier {
         Ok(())
     }
 
+    /// Decide the container (sniffed from `start`, the decoded input's
+    /// start, when it is `Auto`) and set up the body that reads it.
+    fn start_body(&mut self, start: &[u8]) {
+        let container = match self.container {
+            Container::Auto => sniff(start),
+            other => other,
+        };
+        self.container = container;
+        let limits = &self.engine.inner.limits;
+        let header_only = self.header_only();
+        let hashed = self.op == Operation::Verify;
+        let bounded = self.bounded;
+        self.body = match container.kind() {
+            Some(kind) => Body::Sequence {
+                kind,
+                framer: Box::new({
+                    let framer = Framer::new(
+                        kind,
+                        limits.get(LimitKind::HeaderBytes).unwrap_or(u64::MAX),
+                        limits.get(LimitKind::HeaderLines).unwrap_or(u64::MAX),
+                    )
+                    .with_memory_limit(
+                        limits
+                            .get(LimitKind::InMemoryDecompressedBytes)
+                            .unwrap_or(u64::MAX),
+                    );
+                    let framer = if bounded {
+                        framer.fallible_memory()
+                    } else {
+                        framer
+                    };
+                    // Validate is header-only (decision of 2026-11-28),
+                    // unless it was asked for the whole input.
+                    if header_only {
+                        framer.header_only()
+                    } else {
+                        framer
+                    }
+                }),
+                // Only Verify reads the digest.
+                scan: Box::new({
+                    let scan = Scan::with_digest(kind, hashed);
+                    if bounded {
+                        scan.fallible_memory()
+                    } else {
+                        scan
+                    }
+                }),
+            },
+            None => Body::Metadata {
+                json: container == Container::MetadataJson,
+                buffer: Vec::new(),
+            },
+        };
+    }
+
     /// End of input for [`Engine::scan_sequence`]: the raw scan instead of a
     /// report.
     fn finish_scan(mut self) -> Result<Result<Box<Scan>, Diagnostic>, EngineError> {
+        if self.bounded {
+            return Err(bounded_misuse());
+        }
         if matches!(self.state, StreamState::Poisoned) {
             return Err(EngineError::State {
                 message: "the stream failed internally and cannot be used".into(),
@@ -1015,8 +1626,112 @@ impl Verifier {
         }
     }
 
-    /// End of input: evaluate and return the report.
+    /// End of input: the report, and the sequence scan it read (`None` for
+    /// a metadata container). One read serves both.
+    pub(crate) fn finish_keeping_scan(mut self) -> Result<(Report, Option<KeptScan>), EngineError> {
+        self.keep_scan = true;
+        let report = self.finish_report()?;
+        Ok((report, self.kept.take()))
+    }
+
+    /// End of input: evaluate and return the report. A bounded stream
+    /// ([`Verifier::bounded`]) ends with [`Verifier::try_finish`] instead:
+    /// here it is [`EngineError::State`].
     pub fn finish(mut self) -> Result<Report, EngineError> {
+        self.finish_report()
+    }
+
+    /// [`Verifier::finish`] of a bounded stream ([`Verifier::bounded`]):
+    /// memory that runs out (at the end of the input, or evaluating the
+    /// record) is [`VerifyError::OutOfMemory`]. The report is
+    /// [`Verifier::finish`]'s whenever memory suffices.
+    pub fn try_finish(mut self) -> Result<Report, VerifyError> {
+        if !self.bounded {
+            return Err(VerifyError::Engine(EngineError::State {
+                message: "Verifier::try_finish on a stream that is not bounded".into(),
+            }));
+        }
+        if matches!(self.state, StreamState::Poisoned) {
+            return Err(VerifyError::Engine(EngineError::State {
+                message: "the stream failed internally and cannot be used".into(),
+            }));
+        }
+        if self.out_of_memory || !self.room(VERIFY_ROOM) {
+            return Err(verify_out_of_memory());
+        }
+        let result = catch_unwind(AssertUnwindSafe(|| -> Result<Report, VerifyError> {
+            self.check_cancel()?;
+            if self.failure.is_none() && !self.validate_header_complete() {
+                self.transport_push(None)?;
+            }
+            // The scan's last directive line is decoded now (fallibly), so
+            // the room below counts every directive (review of #322).
+            if self.failure.is_none() {
+                if let Body::Sequence { scan, .. } = &mut self.body {
+                    scan.finish();
+                    self.out_of_memory |= scan.out_of_memory();
+                }
+            }
+            if self.out_of_memory {
+                return Err(verify_out_of_memory());
+            }
+            let room = self.evaluation_room();
+            if !self.room(room) {
+                return Err(VerifyError::OutOfMemory(format!(
+                    "memory ran out reserving room to read the header block ({room} bytes); use \
+                     a host with more memory"
+                )));
+            }
+            let schema = self.bounded.then(crate::combine::room::SchemaRoom::arm);
+            let report = self.evaluate();
+            if let Some(bytes) = schema.as_ref().and_then(|s| s.fault()) {
+                return Err(VerifyError::OutOfMemory(format!(
+                    "memory ran out reserving room to check the record ({bytes} bytes); use a \
+                     host with more memory"
+                )));
+            }
+            Ok(report)
+        }));
+        match result {
+            Ok(r) => r,
+            Err(payload) => Err(VerifyError::Engine(EngineError::Internal {
+                message: panic_message(&payload),
+            })),
+        }
+    }
+
+    /// The room [`Verifier::try_finish`] reserves before it evaluates a
+    /// bounded stream in Wasm (0 otherwise): for the record read from the
+    /// header block or the metadata it holds, by their size, nodes and
+    /// numbers' exponents (combine's allowances for a metadata read). A
+    /// read that failed is reported as it is, with no record.
+    fn evaluation_room(&self) -> usize {
+        if !(self.bounded && crate::combine::room::RESERVED) || self.failure.is_some() {
+            return 0;
+        }
+        let engine = &self.engine;
+        match &self.body {
+            Body::Sequence { kind, scan, .. } => engine
+                .held_header_room(*kind, &scan.header)
+                .saturating_add(scan.directive_bytes().saturating_mul(PER_DIRECTIVE_BYTE)),
+            Body::Metadata { buffer, .. } => engine.held_metadata_room(buffer),
+            Body::Undecided(buffer) => {
+                let container = match self.container {
+                    Container::Auto => sniff(buffer),
+                    other => other,
+                };
+                match container.kind() {
+                    Some(kind) => engine.plain_header_room(kind, buffer),
+                    None => engine.held_metadata_room(buffer),
+                }
+            }
+        }
+    }
+
+    fn finish_report(&mut self) -> Result<Report, EngineError> {
+        if self.bounded {
+            return Err(bounded_misuse());
+        }
         if matches!(self.state, StreamState::Poisoned) {
             return Err(EngineError::State {
                 message: "the stream failed internally and cannot be used".into(),
@@ -1050,6 +1765,15 @@ impl Verifier {
         };
         ev.container = container;
         if let Some(failure) = self.failure.take() {
+            if self.keep_scan {
+                let kind = match &self.body {
+                    Body::Sequence { kind, .. } => Some(*kind),
+                    _ => self.container.kind(),
+                };
+                if kind.is_some() || self.container == Container::Auto {
+                    self.kept = Some((kind, Err(failure.clone())));
+                }
+            }
             ev.add(failure);
             ev.block_after(Layer::Framing);
             return ev.finish();
@@ -1058,10 +1782,13 @@ impl Verifier {
             Body::Sequence { kind, mut scan, .. } => {
                 scan.finish();
                 evaluate_sequence(&inner, &mut ev, kind, &scan);
+                if self.keep_scan {
+                    self.kept = Some((Some(kind), Ok(scan)));
+                }
             }
             Body::Metadata { json, buffer } => evaluate_metadata(&inner, &mut ev, json, &buffer),
             Body::Undecided(buffer) => {
-                // Fewer than 16 bytes in total: decide now.
+                // The input ended before sniffing was decided: decide now.
                 let container = if self.container == Container::Auto {
                     sniff(&buffer)
                 } else {
@@ -1081,7 +1808,7 @@ impl Verifier {
                                 .get(LimitKind::InMemoryDecompressedBytes)
                                 .unwrap_or(u64::MAX),
                         );
-                        let mut scan = Scan::new(kind);
+                        let mut scan = Scan::with_digest(kind, self.op == Operation::Verify);
                         let mut sink = |part: Part<'_>| scan.part(&part);
                         let result = framer
                             .push(Some(&buffer), &mut sink)
@@ -1096,12 +1823,18 @@ impl Verifier {
                             if let Some(line) = line {
                                 d = d.at_line(line);
                             }
+                            if self.keep_scan {
+                                self.kept = Some((Some(kind), Err(d.clone())));
+                            }
                             ev.add(d);
                             ev.block_after(Layer::Framing);
                             return ev.finish();
                         }
                         scan.finish();
                         evaluate_sequence(&inner, &mut ev, kind, &scan);
+                        if self.keep_scan {
+                            self.kept = Some((Some(kind), Ok(Box::new(scan))));
+                        }
                     }
                     None => evaluate_metadata(
                         &inner,
@@ -1116,8 +1849,42 @@ impl Verifier {
     }
 }
 
+/// Leading blank bytes container sniffing looks through, at most, before
+/// it calls the content YAML; it sees no more of the input than this.
+pub(crate) const SNIFF_LIMIT: usize = 1 << 16;
+
+/// Whether `buffer`, the start of the decoded input, is enough to sniff its
+/// container whatever comes next: 16 bytes for the prefixes, and up to the
+/// first byte that is not blank (JSON may follow blank lines), or
+/// [`SNIFF_LIMIT`] bytes. So the result never depends on how the input was
+/// split (review of #289). `scanned` is how much of `buffer` earlier calls
+/// found blank, so a buffer growing in small pieces is scanned once.
+pub(crate) fn sniff_ready(buffer: &[u8], scanned: &mut usize) -> bool {
+    if buffer.len() >= SNIFF_LIMIT {
+        return true;
+    }
+    if buffer.len() < 16 {
+        return false;
+    }
+    let bom = if buffer.starts_with(b"\xef\xbb\xbf") {
+        3
+    } else {
+        0
+    };
+    let from = (*scanned).max(bom);
+    if buffer[from..]
+        .iter()
+        .any(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
+    {
+        return true;
+    }
+    *scanned = buffer.len();
+    false
+}
+
 /// Sniff a container from the first decompressed bytes (never the name).
 fn sniff(start: &[u8]) -> Container {
+    let start = &start[..start.len().min(SNIFF_LIMIT)];
     let body = start.strip_prefix(b"\xef\xbb\xbf").unwrap_or(start);
     if body.starts_with(b";~") || body.starts_with(b">") || body.starts_with(b";") {
         return Container::Fasta;
@@ -1496,6 +2263,12 @@ fn evaluate_record_mode(
     kind: Option<Kind>,
     document_schema: Option<&serde_json::Value>,
 ) {
+    // Where memory only grows (Wasm), a call may have armed room for the
+    // checks (`combine::room::SchemaRoom`): skipped when it does not fit,
+    // and the caller reports that instead of this report.
+    if !crate::combine::room::schema_fits(|| Some(crate::combine::check_room(record))) {
+        return;
+    }
     let selector = &inner.selector;
     ev.ran(Layer::Selection);
     for (rule, message) in selector.warnings(record) {

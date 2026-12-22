@@ -112,16 +112,8 @@ fn rstrip<'a>(data: &'a [u8], chars: &[u8]) -> &'a [u8] {
     &data[..end]
 }
 
-fn lstrip<'a>(data: &'a [u8], chars: &[u8]) -> &'a [u8] {
-    let mut start = 0;
-    while start < data.len() && chars.contains(&data[start]) {
-        start += 1;
-    }
-    &data[start..]
-}
-
 /// Python `bytes.strip()` whitespace: space, \t, \n, \r, \x0b, \x0c.
-fn is_py_space(b: u8) -> bool {
+pub(crate) fn is_py_space(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
 }
 
@@ -149,6 +141,26 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 /// the joined YAML document parsed from them.
 pub const HEADER_COPIES: u64 = 3;
 
+/// The 1-based header byte (prefixes and line breaks counted, from the start
+/// of the header block) at which the header block crosses `header_bytes`:
+/// the first byte past the limit.
+pub(crate) fn header_bytes_crossed_at(header_bytes: u64) -> u64 {
+    header_bytes.saturating_add(1)
+}
+
+/// The 1-based header byte at which the header block crosses
+/// `in_memory_decompressed_bytes`: each header byte is charged
+/// [`HEADER_COPIES`] bytes as it is framed, so the limit is crossed at the
+/// first byte whose charge, with every header byte before it, is over the
+/// limit (`HEADER_COPIES * n > limit`, so `n = limit / HEADER_COPIES + 1`).
+///
+/// When a header byte crosses both limits at once (the same byte), the
+/// header-bytes limit is reported; otherwise the one crossed at the earlier
+/// byte is, however the input is split (Tools#319).
+pub(crate) fn memory_crossed_at(in_memory_decompressed_bytes: u64) -> u64 {
+    in_memory_decompressed_bytes / HEADER_COPIES + 1
+}
+
 /// The incremental framer.
 pub struct Framer {
     kind: Kind,
@@ -159,6 +171,10 @@ pub struct Framer {
     in_header: bool,
     line: Option<LineKind>,
     first_line: Vec<u8>,
+    /// Whether line 1 so far has a byte that is not blank.
+    first_line_text: bool,
+    /// Leading spaces and tabs of line 1 counted so far.
+    first_blank: usize,
     parts: Vec<u8>,
     header_line_number: u64,
     header_size: u64,
@@ -172,6 +188,27 @@ pub struct Framer {
     total: u64,
     ended: bool,
     header_only: bool,
+    /// Whether the buffers grow fallibly ([`Framer::fallible_memory`]),
+    /// and whether one could not.
+    fallible: bool,
+    out_of_memory: bool,
+}
+
+/// Grow `buffer` by `extra` bytes (amortized, or exactly), fallibly when
+/// `fallible`: `Err` when memory ran out.
+fn grow(buffer: &mut Vec<u8>, extra: usize, exact: bool, fallible: bool) -> Result<(), ()> {
+    match (fallible, exact) {
+        (true, true) => buffer.try_reserve_exact(extra).map_err(|_| ()),
+        (true, false) => buffer.try_reserve(extra).map_err(|_| ()),
+        (false, true) => {
+            buffer.reserve_exact(extra);
+            Ok(())
+        }
+        (false, false) => {
+            buffer.reserve(extra);
+            Ok(())
+        }
+    }
 }
 
 impl Framer {
@@ -186,6 +223,8 @@ impl Framer {
             in_header: true,
             line: None,
             first_line: Vec::new(),
+            first_line_text: false,
+            first_blank: 0,
             parts: Vec::new(),
             header_line_number: 0,
             header_size: 0,
@@ -199,7 +238,36 @@ impl Framer {
             total: 0,
             ended: false,
             header_only: false,
+            fallible: false,
+            out_of_memory: false,
         }
+    }
+
+    /// Grow the buffers the header phase holds (the line being framed, a
+    /// held piece, GFF3's line 1) fallibly: when memory runs out, `push`
+    /// fails and [`Framer::out_of_memory`] is true, so an in-memory strip
+    /// can report it rather than abort or trap (spec 017 T013g). The error
+    /// `push` returns then is not a verdict; callers that set this must
+    /// check [`Framer::out_of_memory`] first.
+    pub(crate) fn fallible_memory(mut self) -> Framer {
+        self.fallible = true;
+        self
+    }
+
+    /// Whether a fallible buffer could not grow ([`Framer::fallible_memory`]).
+    pub(crate) fn out_of_memory(&self) -> bool {
+        self.out_of_memory
+    }
+
+    /// The error `push` returns when memory ran out (only with
+    /// [`Framer::fallible_memory`]).
+    fn ran_out(&mut self) -> FramingError {
+        self.out_of_memory = true;
+        FramingError::new(
+            Code::LimitDecompressed,
+            "memory ran out holding the header block",
+            None,
+        )
     }
 
     /// Frame the header block only (Validate): bytes after the block's end are
@@ -215,7 +283,9 @@ impl Framer {
     /// (`in_memory_decompressed_bytes`, FR-031). Each header byte is held
     /// [`HEADER_COPIES`] times before evaluation, so the check is made on that
     /// multiple, before the line buffer grows. Body bytes are never retained
-    /// and stay unbounded in total.
+    /// and stay unbounded in total. Of this limit and `header_bytes`, the
+    /// one crossed at the earlier header byte is reported
+    /// ([`memory_crossed_at`], [`header_bytes_crossed_at`]).
     pub fn with_memory_limit(mut self, limit: u64) -> Framer {
         self.max_retained_bytes = limit;
         self
@@ -242,18 +312,29 @@ impl Framer {
         }
         let is_final = chunk.is_none();
         if self.in_header {
-            let data: Vec<u8> = match chunk {
-                None => std::mem::take(&mut self.pending),
+            // Borrow the chunk when nothing is pending: a whole input held in
+            // memory is not copied just to frame its header block.
+            let data: std::borrow::Cow<'_, [u8]> = match chunk {
+                None => std::mem::take(&mut self.pending).into(),
                 Some(c) if !self.pending.is_empty() => {
                     let mut d = std::mem::take(&mut self.pending);
+                    if grow(&mut d, c.len(), false, self.fallible).is_err() {
+                        return Err(self.ran_out());
+                    }
                     d.extend_from_slice(c);
-                    d
+                    d.into()
                 }
-                Some(c) => c.to_vec(),
+                Some(c) => c.into(),
             };
             let position = self.header_phase(&data, is_final, out)?;
             if self.in_header {
-                self.pending = data[position..].to_vec();
+                let rest = &data[position..];
+                let mut pending = Vec::new();
+                if grow(&mut pending, rest.len(), true, self.fallible).is_err() {
+                    return Err(self.ran_out());
+                }
+                pending.extend_from_slice(rest);
+                self.pending = pending;
                 if is_final && self.line == Some(LineKind::Header) {
                     let line = self.header_line_number;
                     out(Part::Header(&self.parts, line));
@@ -364,11 +445,72 @@ impl Framer {
                         Some(1),
                     ));
                 }
-                self.first_line.extend_from_slice(piece);
+                // Line 1 is too long only when its first `max_header_bytes + 1`
+                // bytes cannot settle whether it is a version line: judged
+                // by position, never by how much one piece holds, so a long
+                // line that is plainly data passes for every split (review
+                // of #291).
+                let limit = usize::try_from(self.max_header_bytes)
+                    .unwrap_or(usize::MAX)
+                    .saturating_add(1);
+                // Only the first `limit + 1` bytes are kept: they settle it
+                // (one past the limit tells a line longer than the limit from
+                // one exactly at it), and the rest of the line only counts
+                // for whether it holds text. Copying it all would hold a
+                // second copy of an input that is one long line (review of
+                // #305).
+                let cap = limit.saturating_add(1);
+                let take = &piece[..piece.len().min(cap.saturating_sub(self.first_line.len()))];
+                // Grown by doubling up to the cap when a later piece does not
+                // fit, not straight to the cap: a raised header limit would
+                // reserve it whole for a short line split across pieces
+                // (review of #313: a gzip `##gff` / `-version 3` split
+                // reserved 1 GiB). Each step leaves the old block behind, so
+                // the peak is three times the line kept (`framer_room`).
+                let needed = self.first_line.len() + take.len();
+                if needed > self.first_line.capacity() {
+                    let target = if self.first_line.is_empty() {
+                        needed
+                    } else {
+                        needed
+                            .max(self.first_line.capacity().saturating_mul(2))
+                            .min(cap)
+                    };
+                    let extra = target - self.first_line.len();
+                    if grow(&mut self.first_line, extra, true, self.fallible).is_err() {
+                        return Err(self.ran_out());
+                    }
+                }
+                self.first_line.extend_from_slice(take);
+                self.first_line_text |= piece.iter().any(|b| !is_py_space(*b));
+                // Leading blanks, counted once as line 1 grows.
+                self.first_blank += self.first_line[self.first_blank..]
+                    .iter()
+                    .take_while(|b| matches!(b, b' ' | b'\t'))
+                    .count();
+                // A CR held at the end of a piece does not end line 1 here:
+                // it is presented again with the next piece, which says
+                // whether an LF follows, and line 1 is judged then with its
+                // line break counted as when it is read whole (review of
+                // #318: a line 1 at or one byte over the limit, split just
+                // after its CR, passed where the whole line is G1).
+                let line_done = complete || is_final;
+                let len = self.first_line.len();
+                if len >= limit && !(len == limit && (line_done || held_cr)) {
+                    let text = rstrip(&self.first_line[..limit], b"\r\n");
+                    let stripped = &text[self.first_blank.min(text.len())..];
+                    if stripped.starts_with(VERSION_PREFIX) || VERSION_PREFIX.starts_with(stripped)
+                    {
+                        return Err(FramingError::new(
+                            Code::G1BadVersionLine,
+                            "GFF3 line 1 is too long to be a ##gff-version line",
+                            Some(1),
+                        ));
+                    }
+                }
                 let text = rstrip(&self.first_line, b"\r\n");
-                let stripped = lstrip(text, b" \t");
+                let stripped = &text[self.first_blank.min(text.len())..];
                 let looks_version = stripped.starts_with(VERSION_PREFIX);
-                let line_done = complete || is_final || held_cr;
                 if looks_version && line_done {
                     if !is_gff3_version_line(text) {
                         return Err(FramingError::new(
@@ -384,21 +526,35 @@ impl Framer {
                 } else {
                     self.versioned = Some(false);
                 }
-                if self.first_line.len() as u64 > self.max_header_bytes {
-                    return Err(FramingError::new(
-                        Code::G1BadVersionLine,
-                        "GFF3 line 1 is too long to be a ##gff-version line",
-                        Some(1),
-                    ));
-                }
             }
-            if self.line == Some(LineKind::MaybeBlank) && piece.iter().any(|b| !is_py_space(*b)) {
+            // GFF3 line 1 is judged whole (G1): while it may still become a
+            // version line, the header phase does not end, however the input
+            // is split (review of #289; a blank-led `##gff-version 3x` is
+            // G1 read whole and must be in pieces too).
+            let line_one_open = gff3 && self.lines == 0 && self.versioned.is_none();
+            // Line 1's earlier pieces count too: they were passed on while
+            // it was open, so a blank last piece must not hide them (review
+            // of #291).
+            let text = piece.iter().any(|b| !is_py_space(*b))
+                || (gff3 && self.lines == 0 && self.first_line_text);
+            if self.line == Some(LineKind::MaybeBlank) && !line_one_open && text {
                 self.in_header = false;
                 break;
             }
             if self.line == Some(LineKind::Header) {
                 self.header_size += piece.len() as u64;
-                if self.header_size > self.max_header_bytes {
+                // Both limits count header bytes from the start of the block,
+                // so each is crossed at a fixed header byte, whatever the
+                // pieces: the one crossed first in byte order is reported
+                // (decided 2026-12-13; Tools#319), not the one checked first
+                // on the piece that crossed both.
+                let over_bytes = self.header_size > self.max_header_bytes;
+                let over_memory = self.header_size > self.max_retained_bytes / HEADER_COPIES;
+                if over_bytes
+                    && (!over_memory
+                        || header_bytes_crossed_at(self.max_header_bytes)
+                            <= memory_crossed_at(self.max_retained_bytes))
+                {
                     return Err(FramingError::new(
                         Code::LimitHeaderBytes,
                         format!(
@@ -408,17 +564,21 @@ impl Framer {
                         Some(self.header_line_number),
                     ));
                 }
-                let retained = self.header_size.saturating_mul(HEADER_COPIES);
-                if retained > self.max_retained_bytes {
+                if over_memory {
                     return Err(FramingError::new(
                         Code::LimitDecompressed,
+                        // The limit, not the bytes counted so far: those depend
+                        // on where the input was split when the check failed.
                         format!(
-                            "FHR header lines need {retained} bytes in memory, over the \
-                             in-memory limit of {} bytes",
+                            "FHR header lines held in memory ({HEADER_COPIES} copies) \
+                             exceed the in-memory limit of {} bytes",
                             self.max_retained_bytes
                         ),
                         Some(self.header_line_number),
                     ));
+                }
+                if grow(&mut self.parts, piece.len(), false, self.fallible).is_err() {
+                    return Err(self.ran_out());
                 }
                 self.parts.extend_from_slice(piece);
             } else if !piece.is_empty() {
@@ -518,7 +678,48 @@ fn mib(bytes: u64) -> u64 {
 mod tests {
     use super::*;
 
+    /// Tools#319: the header byte at which each limit is crossed.
+    #[test]
+    fn the_crossing_points() {
+        assert_eq!(HEADER_COPIES, 3);
+        assert_eq!(header_bytes_crossed_at(300), 301);
+        assert_eq!(memory_crossed_at(900), 301);
+        assert_eq!(memory_crossed_at(902), 301);
+        assert_eq!(memory_crossed_at(903), 302);
+        assert_eq!(memory_crossed_at(899), 300);
+        assert_eq!(header_bytes_crossed_at(u64::MAX), u64::MAX);
+        assert_eq!(memory_crossed_at(u64::MAX), u64::MAX / 3 + 1);
+    }
+
     type Framed = (Vec<(Vec<u8>, u64)>, Vec<u8>, bool);
+
+    /// Review of #313 (F1): GFF3's line 1 split across pieces grows by
+    /// doubling up to what is kept, not straight to the header limit: under
+    /// a raised limit a short version line reserved the limit whole (1 GiB
+    /// here).
+    #[test]
+    fn gff3_line_one_grows_by_doubling_not_to_the_limit() {
+        for fallible in [false, true] {
+            let mut framer = Framer::new(Kind::Gff3, 1 << 30, 10_000);
+            if fallible {
+                framer = framer.fallible_memory();
+            }
+            let mut sink = |_: Part<'_>| {};
+            framer.push(Some(b"##gff"), &mut sink).unwrap();
+            framer.push(Some(b"-vers"), &mut sink).unwrap();
+            framer.push(Some(b"ion 3"), &mut sink).unwrap();
+            assert!(
+                framer.first_line.capacity() <= 64,
+                "{}",
+                framer.first_line.capacity()
+            );
+            framer
+                .push(Some(b"\n#~schema: x\nchr1\t.\tgene\n"), &mut sink)
+                .unwrap();
+            framer.push(None, &mut sink).unwrap();
+            assert!(!framer.out_of_memory());
+        }
+    }
 
     fn frame(kind: Kind, input: &[u8], chunk: usize) -> Result<Framed, FramingError> {
         let mut framer = Framer::new(kind, 1 << 20, 10_000);
@@ -595,6 +796,113 @@ mod tests {
                     .code,
                 Code::G1BadVersionLine
             );
+        }
+    }
+
+    /// Review of #289 (5a): a GFF3 line 1 that starts with blanks is judged
+    /// whole, so every split frames it as the whole input does (G1 for a
+    /// bad version line, which the reference reports too).
+    #[test]
+    fn gff3_blank_led_line_one_is_split_independent() {
+        let inputs: [&[u8]; 8] = [
+            // Review of #291: line 1 settled by a blank last piece.
+            b" \t ##\n#~a: 1\n",
+            b"  ##\n#~aaaaaa",
+            b"\t\t\t\t##gff-version 3x\n##sequence-region\n",
+            b"  ##gff-version 3\n#~a: 1\nchr1\t.\n",
+            b" \t##gff\tx\n#~a: 1\n",
+            b"\t\t##gff-version 3\r\nchr1\n",
+            b"\t##gff-versio",
+            b"\t##gff-version 2",
+        ];
+        for input in inputs {
+            let whole = frame(Kind::Gff3, input, input.len());
+            for size in 1..input.len() {
+                let split = frame(Kind::Gff3, input, size);
+                match (&whole, &split) {
+                    (Ok(a), Ok(b)) => assert_eq!(a, b, "{input:?} chunk {size}"),
+                    (Err(a), Err(b)) => assert_eq!(a.code, b.code, "{input:?} chunk {size}"),
+                    _ => panic!("{input:?} chunk {size}: {whole:?} vs {split:?}"),
+                }
+            }
+        }
+        assert_eq!(
+            frame(Kind::Gff3, inputs[2], 3).unwrap_err().code,
+            Code::G1BadVersionLine
+        );
+    }
+
+    /// Review of #291 (finding 2): "too long" is judged by position. A line
+    /// 1 longer than the limit that is plainly data passes for every split;
+    /// one whose first limit + 1 bytes cannot settle it (blanks, or a
+    /// version line still running) is G1 for every split.
+    #[test]
+    fn gff3_long_line_one_is_judged_by_position() {
+        let limit = 64u64;
+        let frame_at = |input: &[u8], chunk: usize| {
+            let mut framer = Framer::new(Kind::Gff3, limit, 10_000);
+            let mut sink = |_part: Part<'_>| {};
+            for piece in input.chunks(chunk) {
+                framer.push(Some(piece), &mut sink)?;
+            }
+            framer.push(None, &mut sink)
+        };
+        let data_line = [b"chr1\t".as_slice(), &[b'A'; 200], b"\nchr2\n"].concat();
+        let blanks = [&[b' '; 100][..], b"##gff-version 3\n"].concat();
+        let version = [b"##gff-version 3".as_slice(), &[b' '; 100], b"\n"].concat();
+        let exact = [&[b' '; 49][..], b"##gff-version 3"].concat(); // 64 bytes, unended
+        for size in [1, 2, 7, 64, 65, 1000] {
+            assert!(frame_at(&data_line, size).is_ok(), "data chunk {size}");
+            for long in [&blanks, &version] {
+                assert_eq!(
+                    frame_at(long, size).unwrap_err().code,
+                    Code::G1BadVersionLine,
+                    "chunk {size}"
+                );
+            }
+            assert!(frame_at(&exact, size).is_ok(), "exact chunk {size}");
+        }
+    }
+
+    /// Review of #305 (M2): a line 1 far longer than the limit is judged
+    /// from its first `limit + 1` bytes, and only those are kept: a whole
+    /// input that is one long line is not copied.
+    #[test]
+    fn gff3_long_line_one_keeps_only_what_settles_it() {
+        let limit = 64u64;
+        let long = 1 << 20;
+        for (head, ok) in [
+            (b"chr1\t".as_slice(), true),
+            (b"##gff-version 3", false),
+            (b"  ", true),
+        ] {
+            for size in [1000, long + head.len()] {
+                let input = [head, &vec![b'A'; long][..]].concat();
+                let mut framer = Framer::new(Kind::Gff3, limit, 10_000);
+                let mut sink = |_part: Part<'_>| {};
+                let mut result = Ok(());
+                for piece in input.chunks(size) {
+                    result = framer.push(Some(piece), &mut sink);
+                    if result.is_err() {
+                        break;
+                    }
+                }
+                if result.is_ok() {
+                    result = framer.push(None, &mut sink);
+                }
+                assert!(
+                    framer.first_line.capacity() <= 4 * (limit as usize + 2),
+                    "{head:?} chunk {size}: kept {}",
+                    framer.first_line.capacity()
+                );
+                match result {
+                    Ok(()) => assert!(ok, "{head:?} chunk {size}"),
+                    Err(e) => {
+                        assert!(!ok, "{head:?} chunk {size}: {e:?}");
+                        assert_eq!(e.code, Code::G1BadVersionLine);
+                    }
+                }
+            }
         }
     }
 

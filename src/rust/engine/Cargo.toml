@@ -4,13 +4,16 @@ members = [
     "crates/fair-bioheaders-tools",
     "crates/fair-bioheaders-tools-bundles",
 ]
+# The Wasm build is its own workspace (its own lockfile, profile and the
+# bytecount patch it needs; crates/fair-bioheaders-tools-wasm, specs/017).
+exclude = ["crates/fair-bioheaders-tools-wasm"]
 default-members = [
     "crates/fair-bioheaders-tools",
     "crates/fair-bioheaders-tools-bundles",
 ]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.10.0"
 edition = "2024"
 rust-version = "1.85"
 license = "MPL-2.0"
@@ -18,18 +21,22 @@ repository = "https://github.com/FAIR-bioHeaders/FAIR-bioHeaders-Tools"
 authors = ["FAIR-bioHeaders contributors"]
 
 [workspace.dependencies]
-fair-bioheaders-tools-bundles = { path = "crates/fair-bioheaders-tools-bundles", version = "0.4.0" }
+fair-bioheaders-tools-bundles = { path = "crates/fair-bioheaders-tools-bundles", version = "0.10.0" }
 saphyr-parser = { version = "0.4.1", default-features = false }
 serde_json = { version = "1", default-features = false, features = ["std", "arbitrary_precision", "preserve_order"] }
 num-bigint = { version = "0.4", default-features = false, features = ["std"] }
 num-traits = { version = "0.2", default-features = false, features = ["std"] }
-jsonschema = { version = "0.63.2", default-features = false, features = ["arbitrary-precision"] }
+jsonschema = { version = "0.65.0", default-features = false, features = ["arbitrary-precision"] }
 # 0.10.4: the newest release without let-chains (0.10.5+ need Rust 1.88 > MSRV 1.85).
 regress = { version = "=0.10.4", default-features = false, features = ["std", "backend-pikevm"] }
 flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 memchr = { version = "2", default-features = false, features = ["std"] }
 bytecount = { version = "0.6", default-features = false, features = ["runtime-dispatch-simd"] }
 crc32fast = { version = "1", default-features = false, features = ["std"] }
+# NFC for FHGM K3 model identity (Tools#214, W6 slice C part 2). Follows current
+# Unicode data on purpose (Adam's decision on #275); a Python reference on older
+# unicodedata may lag, and those differences are pinned in the FHGM parity lane.
+unicode-normalization = { version = "0.1", default-features = false, features = ["std"] }
 sha2 = { version = "0.10", default-features = false, features = ["std"] }
 data-encoding = { version = "2", default-features = false, features = ["std"] }
 pyo3 = { version = "0.30", default-features = false, features = ["macros", "extension-module", "abi3-py39"] }

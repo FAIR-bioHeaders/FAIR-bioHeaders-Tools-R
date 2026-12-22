@@ -44,6 +44,7 @@ pub mod jsonld;
 pub mod microdata;
 pub mod parentlink;
 mod pyrepr_table;
+mod radix;
 pub mod report;
 pub mod schema;
 pub mod selection;
@@ -53,20 +54,22 @@ pub mod strip;
 pub mod value;
 pub mod vitalstats;
 pub mod yaml;
+mod yaml_flow;
 
-pub use combine::{CombineError, CombineSummary, Combined};
-pub use convert::Converted;
+pub use combine::{CombineError, CombinePhase, CombineStream, CombineSummary, Combined};
+pub use convert::{ConvertStream, Converted};
 pub use engine::{
     ABI_VERSION, CancelHandle, Capabilities, Container, Engine, EngineBuilder, EngineError,
-    LimitKind, Operation, Progress, Verifier,
+    InputSource, LimitKind, Operation, Progress, VERIFY_ROOM, Verifier, VerifyError,
 };
 pub use export::{Embedded, ExportError, ExportFormat, ExportProvenance, Exported, Loss, Warning};
 pub use fhgm::{
     ChecksumVerdict as FhgmChecksumVerdict, FhgmContract, FhgmError, FhgmOptions, FhgmReport,
-    Verdict as FhgmVerdict,
+    FhgmTryError, Verdict as FhgmVerdict, fhgm_bundle_json,
 };
 pub use header_report::{
-    Check, GenomeInput, GenomeMatch, GenomeReferenceResult, HeaderReport, HeaderReportError,
+    Check, GenomeInput, GenomeMatch, GenomeReferenceResult, GenomeSource, HeaderReport,
+    HeaderReportError, ReferenceParent,
 };
 pub use jsonld::ContextDiagnostic;
 pub use microdata::{
@@ -76,16 +79,17 @@ pub use microdata::{
 };
 pub use parentlink::{
     ANNOTATION_NOTICE, Claim, ClaimVerdict, IDENTITY_NOTICE, NotCheckedReason, ParentDisposition,
-    ParentInput, ParentLinkOptions, ParentLinkReport, ParentLinkStatus, ParentRow, escape_label,
+    ParentInput, ParentLinkError, ParentLinkOptions, ParentLinkReport, ParentLinkStatus, ParentRow,
+    ParentSource, escape_label,
 };
 pub use report::{
     ChecksumResult, Diagnostic, Layer, LayerResult, LayerStatus, Location, NotRunReason, Outcome,
     Provenance, Report, Selection, Severity,
 };
 pub use seqcol::{SeqCol, SeqColDigester, SeqColError, SeqColLevel1};
-pub use strip::{StripError, StripSummary};
+pub use strip::{StripBytesError, StripError, StripSummary, Stripper};
 pub use value::{Number, NumberKind, Value};
-pub use vitalstats::{FastaStats, VitalStats, VitalStatsError};
+pub use vitalstats::{FastaStats, VitalStats, VitalStatsError, VitalStatsStream};
 
 /// Named shared operations (Tools#213).
 pub mod ops {
