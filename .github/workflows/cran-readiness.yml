@@ -25,6 +25,9 @@ on:
     paths:
       - '.Rbuildignore'
       - 'DESCRIPTION'
+      - 'NAMESPACE'
+      - 'configure'
+      - 'configure.win'
       - 'src/Makevars.in'
       - '.github/workflows/cran-readiness.yml'
 
@@ -48,7 +51,10 @@ jobs:
         run: |
           set -eu
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends devtools libnode-dev
+          # checkbashisms ships in devscripts (NOT the apt package 'devtools',
+          # which does not exist on Ubuntu - caught by the first CI run of this
+          # workflow at 079aff1). libnode-dev supports the jsonvalidate/V8 dep.
+          sudo apt-get install -y --no-install-recommends devscripts libnode-dev
           command -v checkbashisms
           curl -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.85.0 --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
@@ -66,11 +72,17 @@ jobs:
           set -eu
           T=$(ls FAIRbioHeadersTools_*.tar.gz)
           mkdir -p "$RUNNER_TEMP/unpacked" && tar -xzf "$T" -C "$RUNNER_TEMP/unpacked"
+          # configure.win is #!/bin/sh too - match it by name, not just *.sh
+          mapfile -t SCRIPTS < <(find "$RUNNER_TEMP/unpacked" -type f \
+            \( -name configure -o -name 'configure.*' -o -name '*.sh' \) \
+            -not -path '*/vendor/*' -not -path '*/rust/engine/*' | sort)
+          test "${#SCRIPTS[@]}" -gt 0 || { echo "no shell entry points found - gauge would be vacuous" >&2; exit 1; }
+          echo "checking ${#SCRIPTS[@]} shell entry points"
           rc=0
-          while IFS= read -r f; do
+          for f in "${SCRIPTS[@]}"; do
             echo "== checkbashisms $f"
             checkbashisms -f "$f" || rc=1
-          done < <(find "$RUNNER_TEMP/unpacked" -type f \( -name configure -o -name '*.sh' \) -not -path '*/vendor/*' -not -path '*/rust/engine/*')
+          done
           exit $rc
       - name: R CMD check --as-cran
         run: |
