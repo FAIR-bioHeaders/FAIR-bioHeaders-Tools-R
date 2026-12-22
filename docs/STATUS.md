@@ -14,7 +14,7 @@ remain historical evidence, not the current development pin statement.
 | FHT suite | `e6ba1c737c9caddc53b99a4a107825d7a16a4765` | `d0147d3ad97c0fad` | 89,146 bytes / 93 vectors |
 | FHGM record, unchanged | `06176262f9824f26d974a15d8feeebde1fbeb0a8` | `b7075e5872e0a5ff` | 11,522 bytes |
 | FHGM overlay, unchanged | `019bc29e32ce225791053dd2ce323bb91f304ce1` | `533b3120f4a86590` | 3,191 bytes |
-| FHGM suite | `e8e26d7cb9024b83e474045291f56a46e57a1ecf` | `d42b621165951dc0` | 113,389 bytes / 92 vectors |
+| FHGM suite | `42862d9dcbeec8e40b127c1bbf1120f21fe16128` | `9827a87492642285` | 113,794 bytes / 92 vectors |
 
 Content-addressed GitHub API base64 payloads were measured and compared with
 independent private-clone git objects. FHT main was `188bda6c...`; FHGM main was
@@ -22,7 +22,7 @@ independent private-clone git objects. FHT main was `188bda6c...`; FHGM main was
 The existing vendor helper staged the data and provenance together, preserving
 previous pin records on actual byte changes. No upstream vector was edited here.
 
-Current development evidence: FHT **93/93**; FHGM **37 compared / 55 not-run of 92**,
+Current development evidence: FHT **93/93**; FHGM **36 compared / 56 not-run of 92**,
 with base **92/92** and checksum **92/92**. The supported FHGM model scope remains
 K1/K2; K3–K6/B1 remain gaps with named reasons, not manufactured passes. The
 new FHT suite exposed two previously accepted invalid BUSCO sums. C1 now rejects

@@ -61,7 +61,7 @@ test_that("base and checksum layers agree with the suite on every vector", {
 test_that("a vector whose model verdict needs a checker rule is not-run, never passed", {
   y <- .fhgm_run()
   nr <- y$results[y$results$status == "not-run", ]
-  expect_equal(nrow(nr), 55L)
+  expect_equal(nrow(nr), 56L)
   expect_true(all(nzchar(nr$reason)))
   expect_true(all(grepl("does not implement", nr$reason)))
   # and each such vector names at least one rule outside this package's model layer
@@ -69,10 +69,10 @@ test_that("a vector whose model verdict needs a checker rule is not-run, never p
   # and no not-run row is here because the suite omitted its label: that case is reported,
   # never counted as in-scope (see vectorsNotRunUnlabelled in tools/acceptance_fhgm.R)
   expect_equal(sum(!nzchar(nr$rules)), 0L)
-  # the pass column is not carrying acceptances only: 31 of the 37 compared
+  # the pass column is not carrying acceptances only: 30 of the 36 compared
   # vectors are expected rejections, and this package rejects them
   cmp <- y$results[y$results$status == "pass", ]
-  expect_equal(nrow(cmp), 37L)
+  expect_equal(nrow(cmp), 36L)
   expect_gte(sum(cmp$expected_model == "reject"), 1L)
   expect_gte(sum(cmp$expected_model == "pass"), 1L)
   expect_true(all(cmp$got_model == cmp$expected_model))

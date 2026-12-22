@@ -72,12 +72,12 @@ for (nm in names(receipt)) say(nm, "=", receipt[[nm]])
 # The run is only evidence if it actually compared what it claims to compare: every vector
 # accounted for, the two layers that are in scope for all of them agreeing on all of them,
 # and not one vector more or less judged at the model layer. The counts below are the
-# re-pinned expectations for manifest d42b621165951dc0... (92 vectors): 37 compared at the
-# model layer, 55 not-run with the rule that keeps them out named. They move together with
+# re-pinned expectations for manifest 9827a87492642285... (92 vectors): 36 compared at the
+# model layer, 56 not-run with the rule that keeps them out named. They move together with
 # the workflow's pinned literals, deliberately, and only when the suite is re-pinned by
 # reading what moved.
 n_eval <- 92L
-n_model <- 37L
+n_model <- 36L
 bad <- 0L
 if (receipt$vectorsFailed > 0L) {
   say("FAIL: ", receipt$vectorsFailed, " vector(s) disagreed with the published layers")

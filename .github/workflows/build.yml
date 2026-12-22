@@ -346,7 +346,7 @@ jobs:
           # As in the FHT job, the receipt is written by the R run itself, which re-digests
           # the vendored bytes against the registry pin before reading a single vector. The
           # literals below are a SECOND, independent statement of the same pins and counts:
-          # drift in either place fails the job. 55 of the 92 vectors are deliberately NOT
+          # drift in either place fails the job. 56 of the 92 vectors are deliberately NOT
           # run at the model layer - their verdicts turn on checker rules K3-K6/B1 that this
           # package does not implement - and an empty or shrinking model layer fails here.
           # The suite is pinned by digest first and count second: the manifest digest and
@@ -362,15 +362,15 @@ jobs:
           cat > "${RUNNER_TEMP:-.}/fhgm-expected.txt" <<'EXPECTED'
           vectorsInManifest=92
           vectorsEvaluated=92
-          vectorsRan=37
-          vectorsPassed=37
+          vectorsRan=36
+          vectorsPassed=36
           vectorsFailed=0
-          vectorsNotRun=55
-          vectorsNotRunWithReason=55
+          vectorsNotRun=56
+          vectorsNotRunWithReason=56
           vectorsNotRunUnlabelled=0
           baseLayerAgreement=92/92
           checksumLayerAgreement=92/92
-          modelLayerCompared=37
+          modelLayerCompared=36
           EXPECTED
           missing=0
           while IFS= read -r line; do

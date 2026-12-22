@@ -176,8 +176,8 @@ bh_capability <- function(header_type = NULL, operation = NULL) {
         "with 1.1 and v0.6.0 with 1.1 or 1.2 are the recognised pairs, maintainer ",
         "dual-base decision 2026-11-15), and reports the model verdict apart from the ",
         "base FHGFF3 ",
-        "verdict. Of the 92 pinned development vectors, 37 are compared within K1/K2; ",
-        "55 require unimplemented K3-K6 or B1 and are reported not-run. Of the 68 ",
+        "verdict. Of the 92 pinned development vectors, 36 are compared within K1/K2; ",
+        "56 require unimplemented K3-K6 or B1 and are reported not-run. Of the 68 ",
         "invalid vectors, 65 pass both base schema and checksum (66 pass base and 67 ",
         "checksum individually); those layers alone do not earn a full model verdict."
       ),
