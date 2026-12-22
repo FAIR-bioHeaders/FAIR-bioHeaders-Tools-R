@@ -62,9 +62,15 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             devscripts libnode-dev texinfo \
             texlive-latex-base texlive-latex-recommended texlive-fonts-recommended \
-            texlive-latex-extra
+            texlive-latex-extra texlive-fonts-extra
           command -v checkbashisms
           command -v pdflatex
+          # R's PDF manual preamble uses inconsolata; on Ubuntu its .sty ships
+          # in texlive-fonts-extra (the indexed-manual WARNING at be05e30 was
+          # exactly this gap - not an Rd defect, since PDF-without-index built
+          # OK once pdflatex existed). Assert it so a future distro split fails
+          # here with a named cause, not as a mid-check WARNING.
+          kpsewhich inconsolata.sty
           curl -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.85.0 --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - name: Install package dependencies (binaries from RSPM)
