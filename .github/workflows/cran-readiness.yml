@@ -1,0 +1,97 @@
+name: CRAN readiness check (--as-cran, Linux)
+
+# Durable delivery gauge for R #29 / the #31 plan: run R CMD check --as-cran on
+# Linux with checkbashisms actually installed, so the tool-gap clause cannot
+# masquerade as (or hide) a package finding, and build/vendoring inputs stay
+# exercised through the real Makevars offline cargo path. This job CHECKS; it
+# never submits: CRAN correspondence and submission remain explicit human
+# actions on #31.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 5 * * 3' # weekly evidence refresh
+  pull_request:
+    paths:
+      - '.Rbuildignore'
+      - 'DESCRIPTION'
+      - 'NAMESPACE'
+      - 'configure'
+      - 'configure.win'
+      - 'src/Makevars.in'
+      - '.github/workflows/cran-readiness.yml'
+  push:
+    branches: [main]
+    paths:
+      - '.Rbuildignore'
+      - 'DESCRIPTION'
+      - 'src/Makevars.in'
+      - '.github/workflows/cran-readiness.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  as-cran-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      _R_CHECK_FORCE_SUGGESTS_: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
+        with:
+          use-public-rspm: true
+      - name: "Toolchain: rust 1.85 (MSRV floor) and checkbashisms"
+        run: |
+          set -eu
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends devtools libnode-dev
+          command -v checkbashisms
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.85.0 --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Install package dependencies (binaries from RSPM)
+        run: |
+          install.packages(c("digest","jsonlite","yaml","jsonvalidate","testthat","withr"))
+        shell: Rscript {0}
+      - name: Build candidate from clean source
+        run: |
+          set -eu
+          R CMD build .
+          ls -la FAIRbioHeadersTools_*.tar.gz
+      - name: checkbashisms over the package shell entry points
+        run: |
+          set -eu
+          T=$(ls FAIRbioHeadersTools_*.tar.gz)
+          mkdir -p "$RUNNER_TEMP/unpacked" && tar -xzf "$T" -C "$RUNNER_TEMP/unpacked"
+          rc=0
+          while IFS= read -r f; do
+            echo "== checkbashisms $f"
+            checkbashisms -f "$f" || rc=1
+          done < <(find "$RUNNER_TEMP/unpacked" -type f \( -name configure -o -name '*.sh' \) -not -path '*/vendor/*' -not -path '*/rust/engine/*')
+          exit $rc
+      - name: R CMD check --as-cran
+        run: |
+          set -eu
+          T=$(ls FAIRbioHeadersTools_*.tar.gz)
+          R CMD check --as-cran "$T" | tee "$RUNNER_TEMP/ascheck.log" || true
+          LOG="${T%.tar.gz}.Rcheck/00check.log"
+          test -f "$LOG"
+          echo "=== 00check.log summary ==="
+          grep -E "^\* checking .*(ERROR|WARNING|NOTE)|^Status" "$LOG" || true
+          if grep -E "^\* checking.*ERROR" "$LOG"; then exit 1; fi
+          if grep -E "^\* checking.*WARNING" "$LOG"; then
+            echo "::error::--as-cran produced WARNINGs; fix or justify (no silencing) before readiness claims"
+            exit 1
+          fi
+          echo "AS_CRAN_OK no ERROR no WARNING"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: as-cran-linux-00check
+          path: |
+            FAIRbioHeadersTools.Rcheck/00check.log
+            ${{ runner.temp }}/ascheck.log
+          if-no-files-found: warn
