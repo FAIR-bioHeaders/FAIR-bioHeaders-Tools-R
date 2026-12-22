@@ -54,8 +54,17 @@ jobs:
           # checkbashisms ships in devscripts (NOT the apt package 'devtools',
           # which does not exist on Ubuntu - caught by the first CI run of this
           # workflow at 079aff1). libnode-dev supports the jsonvalidate/V8 dep.
-          sudo apt-get install -y --no-install-recommends devscripts libnode-dev
+          # TeX (texlive + texinfo) is required because --as-cran builds the PDF
+          # manual: without pdflatex the check dies with an environment ERROR
+          # (run 50933619069), and skipping the manual would silence a real
+          # CRAN-side check. If genuine Rd/LaTeX problems exist, they must
+          # surface here, not be hidden by the tool gap.
+          sudo apt-get install -y --no-install-recommends \
+            devscripts libnode-dev texinfo \
+            texlive-latex-base texlive-latex-recommended texlive-fonts-recommended \
+            texlive-latex-extra
           command -v checkbashisms
+          command -v pdflatex
           curl -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.85.0 --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - name: Install package dependencies (binaries from RSPM)
