@@ -127,16 +127,18 @@ refusal can score this class.
 
 `bh_draft_fhgm_vectors()` runs the **92 FHGM development vectors**, again outside
 the 291. It reports the layers separately: base and checksum are compared on
-all 92, the model layer only on the 37 whose labels lie inside K1/K2.
-The other 55
-turn on K3-K6 or B1 and are `not-run` with actual named reasons. No record-schema
-pass substitutes for those required checks. An absent rule label is also not-run,
+all 92, the model layer only on the 36 whose labels lie inside K1/K2.
+The other 56
+turn on K3-K6 or the B1 carrier boundary and are `not-run` with actual named
+reasons. B1 is not an unimplemented model predicate: carrier selection, base
+schema and checksum precede any model verdict. No record-schema pass substitutes
+for the required model checks. An absent rule label is also not-run,
 never assumed to be covered. All 92 current vectors have labels.
 
 The record contract remains `06176262...` / `b7075e58...`; the separate suite
-pin is now `e8e26d7c...` / `d42b6211...`. Expected model results among the 37
-compared vectors are 6 passes and 31 rejections. Gap categories overlap: K3 in
-8 vectors, K4 in 18, K5 in 8, K6 in 21, B1 in 3. The suite's `base_matrix.json`
+pin is now `42862d9d...` / `9827a874...`. Expected model results among the 36
+compared vectors are 6 passes and 30 rejections. Gap categories overlap: K3 in
+8 vectors, K4 in 18, K5 in 8, K6 in 21, B1 boundary in 4. The suite's `base_matrix.json`
 identity-rewritten twin lane remains not evaluated: the twin bytes are not
 vendored. This consumer reports the sealed input lane and its measured subset.
 The manifest's historical `layers.model` checker outcomes are separate from its

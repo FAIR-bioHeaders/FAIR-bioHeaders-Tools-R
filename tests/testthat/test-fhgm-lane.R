@@ -61,20 +61,21 @@ test_that("base and checksum layers agree with the suite on every vector", {
 test_that("a vector whose model verdict needs a checker rule is not-run, never passed", {
   y <- .fhgm_run()
   nr <- y$results[y$results$status == "not-run", ]
-  expect_equal(nrow(nr), 55L)
+  expect_equal(nrow(nr), 56L)
   expect_true(all(nzchar(nr$reason)))
-  expect_true(all(grepl("does not implement", nr$reason)))
+  expect_true(all(grepl("outside the comparable model scope", nr$reason, fixed = TRUE)))
+  expect_equal(sum(grepl("(^|[+])B1([+]|$)", nr$rule_gaps)), 4L)
   # and each such vector names at least one rule outside this package's model layer
   expect_true(all(nzchar(nr$rule_gaps)))
   # and no not-run row is here because the suite omitted its label: that case is reported,
   # never counted as in-scope (see vectorsNotRunUnlabelled in tools/acceptance_fhgm.R)
   expect_equal(sum(!nzchar(nr$rules)), 0L)
-  # the pass column is not carrying acceptances only: 31 of the 37 compared
+  # the pass column is not carrying acceptances only: 30 of the 36 compared
   # vectors are expected rejections, and this package rejects them
   cmp <- y$results[y$results$status == "pass", ]
-  expect_equal(nrow(cmp), 37L)
-  expect_gte(sum(cmp$expected_model == "reject"), 1L)
-  expect_gte(sum(cmp$expected_model == "pass"), 1L)
+  expect_equal(nrow(cmp), 36L)
+  expect_equal(sum(cmp$expected_model == "reject"), 30L)
+  expect_equal(sum(cmp$expected_model == "pass"), 6L)
   expect_true(all(cmp$got_model == cmp$expected_model))
 })
 
@@ -130,10 +131,13 @@ test_that("an FHGFF3 1.1 header transports records; a 1.0 header cannot", {
   expect_match(paste(warns3, collapse = " | "), "unreleased draft")
 })
 
-test_that("K1 refuses a carrier citation no registered release answers to, and accepts the recognised pairs", {
-  # the clause the 2026-11-18 re-pin first exercises: `carrier-cites-raw-main` names a
-  # citation (raw main) that no registered FHGFF3 release answers to, and the model layer
-  # must reject it, saying K1 rather than failing silently at some other layer
+test_that("B1 carrier selection refuses raw main and accepts recognised pairs", {
+  # The November 18 pin labelled raw-main K1. The current owning manifest labels the
+  # prerequisite B1 and does not award a model comparison. Keep the historical wrapper
+  # diagnostic stable; the suite classifies the boundary separately.
+  row <- .fhgm_run()$results[.fhgm_run()$results$id == "carrier-cites-raw-main", ]
+  expect_identical(row$status, "not-run")
+  expect_identical(row$rule_gaps, "B1")
   rej <- suppressWarnings(bh_validate_fhgm(
     .bh_fhgm_path("vectors/invalid/carrier-cites-raw-main.fhgff3.gff3")
   ))

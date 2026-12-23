@@ -19,8 +19,9 @@ row); promoting this consumer's pins to those released forms is a separate
 deliberate dated change, not implied. See `docs/CAPABILITY-MATRIX.md`.
 
 The user-requested CI repair on November 20 deliberately refreshed this development
-lane to FHT contract `eb6c36d3` (93 vectors at suite `e6ba1c73`) and FHGM suite
-`e8e26d7c` (92 vectors). FHGM record/overlay bytes and all released bundles stay
+lane to FHT contract `eb6c36d3` (93 vectors at suite `e6ba1c73`). The
+December 22 re-vendor updates the FHGM suite to `42862d9d` (92 vectors).
+FHGM record/overlay bytes and all released bundles stay
 unchanged. FHT C1 completeness sums are now checked explicitly, with exact
 arithmetic within the reader's exact-integer range (at most `2^53 - 1` per
 count); larger counts raise `bh_limit` instead of trusting rounded values. This
@@ -84,9 +85,9 @@ bh_draft_fhgm_vectors()                              # the FHGM suite, layer by 
 `bh_capability()` answers per type x operation x serialization x contract version,
 and `docs/CAPABILITY-MATRIX.md` is that table published. Unfilled cells carry a
 reason and a tracker - in particular the JSON-LD (37 vectors) and microdata
-(26 vectors) readers are **not implemented**, nor is the FHGM checker's cross-record
-layer (K3-K6/B1: 55 of its 92 vectors are reported `not-run`, not passed; 37 are
-compared at the model layer). FHGM's lane
+(26 vectors) readers are **not implemented**, nor are the FHGM checker's K3-K6
+model checks. For those gaps and the separate B1 carrier boundary, 56 of its 92 vectors are reported `not-run`, not passed; 36 are
+compared at the model layer. FHGM's lane
 cells cover reading the transported records and validating each one against the
 pinned draft record contract (K1/K2).
 Acceptance is the federation's shared 291-vector suite; how it is run, guarded,
