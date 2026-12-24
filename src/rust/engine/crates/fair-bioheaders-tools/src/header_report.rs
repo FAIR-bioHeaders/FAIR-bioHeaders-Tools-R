@@ -34,11 +34,11 @@
 //! genome path (`_parent`: the name's suffix, after one `.gz`/`.bgz`).
 
 use crate::diagnostics::Code;
-use crate::engine::{Engine, EngineError, guard};
+use crate::engine::{Engine, EngineError, InputSource, guard, open_source};
 use crate::report::Diagnostic;
 use crate::schema;
 use crate::selection::Choice;
-use crate::value::Value;
+use crate::value::{PY_INT_MAX_STR_DIGITS, Value};
 use crate::{Container, yaml};
 
 /// One check of the report: the reference's `{"ok": ..., "message": ...}`.
@@ -122,7 +122,9 @@ pub struct HeaderReport {
     /// `"yaml"` for a PyYAML syntax error (PyYAML's context and marks are not
     /// reproduced), `"placement"` for a deflate-data or gzip header-field
     /// failure (zlib's wording is not reproduced), `"schema"` for an error
-    /// kind the bundled contracts do not use. Empty in every other case.
+    /// kind the bundled contracts do not use, or for a header number Python
+    /// reads as another value (`python-number`: then the verdict itself, not
+    /// only its text, may differ). Empty in every other case.
     pub inexact: Vec<&'static str>,
     /// Where the reference raises instead of returning this report: the
     /// Python exception type and text. Only a truthy non-iterable
@@ -143,6 +145,30 @@ pub struct GenomeInput<'a> {
     pub container: Option<Container>,
     /// The file's bytes, possibly gzip/BGZF compressed.
     pub bytes: &'a [u8],
+}
+
+/// One genome for [`Engine::genome_reference_result_sources`], from a
+/// buffer or a file (ABI 0.6); otherwise as [`GenomeInput`].
+#[derive(Clone, Copy, Debug)]
+pub struct GenomeSource<'a> {
+    /// The genome's label: the path the reference is given; see
+    /// [`GenomeInput::label`]. It need not be the path read.
+    pub label: &'a str,
+    /// The container to read it as; `None` for a name the reference does
+    /// not read ("unsupported file type"), which is then not read at all.
+    pub container: Option<Container>,
+    /// Where its bytes come from. A path is read in chunks.
+    pub source: InputSource<'a>,
+}
+
+impl<'a> From<GenomeInput<'a>> for GenomeSource<'a> {
+    fn from(input: GenomeInput<'a>) -> GenomeSource<'a> {
+        GenomeSource {
+            label: input.label,
+            container: input.container,
+            source: InputSource::Bytes(input.bytes),
+        }
+    }
 }
 
 /// Where the reference raises instead of returning a report.
@@ -205,14 +231,58 @@ fn is_limit(d: &Diagnostic) -> bool {
     d.code.starts_with("LIMIT.")
 }
 
-/// Whether gzip/BGZF `input` has a decoding fault anywhere.
-fn gzip_fault(input: &[u8]) -> bool {
+/// Whether gzip/BGZF `input` has a decoding fault anywhere; a call failure
+/// when the decoder's memory cannot be had (Tools#310).
+fn gzip_fault(input: &[u8]) -> Result<bool, EngineError> {
     if !input.starts_with(&crate::gzip::MAGIC) {
-        return false;
+        return Ok(false);
     }
-    let mut decoder = crate::gzip::Decoder::new();
+    let mut decoder = crate::gzip::Decoder::try_new().map_err(EngineError::DecoderMemory)?;
     let mut sink = |_: &[u8]| -> Result<(), ()> { Ok(()) };
-    decoder.push(input, &mut sink).is_err() || decoder.finish().is_err()
+    Ok(decoder.push(input, &mut sink).is_err() || decoder.finish().is_err())
+}
+
+/// Whether the gzip/BGZF input in `source` has a decoding fault anywhere,
+/// read to its end (or to the fault). Input that is not gzip has none.
+pub(crate) fn source_gzip_fault(
+    source: crate::engine::OpenSource<'_>,
+) -> Result<bool, EngineError> {
+    let mut head: Vec<u8> = Vec::new();
+    let mut decoder: Option<crate::gzip::Decoder> = None;
+    let mut fault = false;
+    let mut sink = |_: &[u8]| -> Result<(), ()> { Ok(()) };
+    crate::engine::for_each_chunk(source, |chunk| {
+        let chunk = if decoder.is_none() {
+            head.extend_from_slice(chunk);
+            if head.len() < 2 {
+                return Ok(true);
+            }
+            if !head.starts_with(&crate::gzip::MAGIC) {
+                return Ok(false);
+            }
+            // Fallible (Tools#310): a parent-link check reports running out
+            // of memory here as `OutOfMemory`.
+            decoder = Some(crate::gzip::Decoder::try_new().map_err(EngineError::DecoderMemory)?);
+            std::mem::take(&mut head)
+        } else {
+            chunk.to_vec()
+        };
+        let pushed = decoder.as_mut().map(|d| d.push(&chunk, &mut sink));
+        fault = matches!(pushed, Some(Err(_)));
+        Ok(!fault)
+    })?;
+    if let (Some(d), false) = (decoder.as_mut(), fault) {
+        fault = d.finish().is_err();
+    }
+    Ok(fault)
+}
+
+/// Whether a parent's framing failure `d` needs [`source_gzip_fault`] to
+/// know if its text is exact: a failure that is neither a gzip one nor a
+/// limit, in input that may be gzip (research R4: the reference can report
+/// a later gzip fault first).
+pub(crate) fn framing_failure_needs_gzip_check(d: &Diagnostic) -> bool {
+    !is_limit(d) && !d.message.starts_with("Invalid gzip input")
 }
 
 /// `" ".join(str(error).split())`.
@@ -222,7 +292,7 @@ fn collapse(text: &str) -> String {
 
 /// `str(UnicodeDecodeError)` of CPython's strict UTF-8 decoder for the first
 /// invalid sequence in `bytes`.
-fn utf8_error_message(bytes: &[u8], error: std::str::Utf8Error) -> String {
+pub(crate) fn utf8_error_message(bytes: &[u8], error: std::str::Utf8Error) -> String {
     let start = error.valid_up_to();
     let first = bytes[start];
     let (end, reason) = match error.error_len() {
@@ -286,9 +356,9 @@ pub(crate) fn header_text(line: &[u8], prefix: &[u8]) -> Result<String, String> 
 
 /// Why a header could not be read (`_input_header_lines`).
 enum ReadFailure {
-    /// `ValueError` and its kind (`UnicodeDecodeError`, `ValueError`),
-    /// exact text.
-    Value(String),
+    /// `ValueError` and its kind (`UnicodeDecodeError`, `ValueError`): its
+    /// text, exactly the reference's when `exact`.
+    Value { message: String, exact: bool },
     /// A PyYAML error: `str(error)` when `exact`, else the engine reader's
     /// text.
     Yaml {
@@ -307,7 +377,7 @@ enum ReadFailure {
 /// errors the engine words differently. The class is reported only for a
 /// genome header (`HeaderReportError::Raised`); a target-header YAML error
 /// is the report's `yaml` check.
-fn pyyaml_class(code: Code, message: &str) -> &'static str {
+pub(crate) fn pyyaml_class(code: Code, message: &str) -> &'static str {
     match code {
         Code::R8DuplicateKey | Code::R8MergeKey => "ConstructorError",
         Code::R8AnchorAlias | Code::R12Tag | Code::R12NonPortable => "ComposerError",
@@ -331,7 +401,12 @@ fn read_header(
 ) -> Result<Value, ReadFailure> {
     let mut texts = Vec::with_capacity(lines.len());
     for (line, _) in lines {
-        texts.push(header_text(line, prefix).map_err(ReadFailure::Value)?);
+        texts.push(
+            header_text(line, prefix).map_err(|message| ReadFailure::Value {
+                message,
+                exact: true,
+            })?,
+        );
     }
     let text = texts.join("\n");
     // PyYAML's reader refuses these before scanning, with this exact text.
@@ -355,7 +430,12 @@ fn read_header(
                 return Err(ReadFailure::Limit(Box::new(diagnostic)));
             }
             if e.code == Code::InputNotObject {
-                return Err(ReadFailure::Value(e.message));
+                // The reference constructs every integer before it checks
+                // keys, so an over-limit decimal integer would be its error.
+                return Err(ReadFailure::Value {
+                    exact: !may_hold_long_integer(&text),
+                    message: e.message,
+                });
             }
             return Err(ReadFailure::Yaml {
                 python_type: pyyaml_class(e.code, &e.message),
@@ -364,18 +444,101 @@ fn read_header(
             });
         }
     };
+    // PyYAML's `int()` of a decimal literal over Python's limit on integer
+    // string conversion raises while the document is constructed.
+    if let Some((message, exact)) = loaded.value.as_ref().and_then(int_literal_limit) {
+        return Err(ReadFailure::Value { message, exact });
+    }
     let Some(record @ Value::Object(_)) = loaded.value else {
-        return Err(ReadFailure::Value(
-            "FHR metadata must be an object with string keys".into(),
-        ));
+        return Err(ReadFailure::Value {
+            message: "FHR metadata must be an object with string keys".into(),
+            exact: true,
+        });
     };
     if let Some((path, _)) = loaded.non_finite {
         let kind = engine.record_header_type(&record);
-        return Err(ReadFailure::Value(format!(
-            "{kind}: {path} is not a finite number (FORMAT.md R13)"
-        )));
+        return Err(ReadFailure::Value {
+            message: format!("{kind}: {path} is not a finite number (FORMAT.md R13)"),
+            exact: true,
+        });
+    }
+    // `json.dumps` then prints every integer: one over the limit (a long
+    // `0x` literal) raises.
+    if let Some(message) = int_value_limit(&record) {
+        return Err(ReadFailure::Value {
+            message,
+            exact: true,
+        });
     }
     Ok(record)
+}
+
+/// The reference's error for a decimal integer literal Python's `int()`
+/// cannot read (PyYAML raises it while constructing the document), and
+/// whether that text is exact: with literals of several lengths,
+/// construction order decides which one it names.
+fn int_literal_limit(value: &Value) -> Option<(String, bool)> {
+    let mut digits = Vec::new();
+    long_integer_literals(value, &mut digits);
+    let first = *digits.first()?;
+    Some((
+        format!(
+            "Exceeds the limit ({PY_INT_MAX_STR_DIGITS} digits) for integer string conversion: \
+             value has {first} digits; use sys.set_int_max_str_digits() to increase the limit"
+        ),
+        digits.iter().all(|&d| d == first),
+    ))
+}
+
+/// The reference's error for an integer `json.dumps` cannot print (a long
+/// `0x` literal), raised after the R13 check.
+fn int_value_limit(value: &Value) -> Option<String> {
+    has_long_integer_value(value).then(|| {
+        format!(
+            "Exceeds the limit ({PY_INT_MAX_STR_DIGITS} digits) for integer string conversion; use \
+             sys.set_int_max_str_digits() to increase the limit"
+        )
+    })
+}
+
+/// The digit counts of the decimal integer literals Python's `int()` cannot
+/// read (over [`PY_INT_MAX_STR_DIGITS`] digits), in document order.
+fn long_integer_literals(value: &Value, out: &mut Vec<usize>) {
+    match value {
+        Value::Number(n) => out.extend(n.py_int_literal_over_limit()),
+        Value::Array(items) => items.iter().for_each(|v| long_integer_literals(v, out)),
+        Value::Object(items) => items
+            .iter()
+            .for_each(|(_, v)| long_integer_literals(v, out)),
+        _ => {}
+    }
+}
+
+/// Whether an integer has more digits than Python's `str()` prints.
+fn has_long_integer_value(value: &Value) -> bool {
+    match value {
+        Value::Number(n) => n.py_int_over_limit(),
+        Value::Array(items) => items.iter().any(has_long_integer_value),
+        Value::Object(items) => items.iter().any(|(_, v)| has_long_integer_value(v)),
+        _ => false,
+    }
+}
+
+/// Whether `text` has a run of more than [`PY_INT_MAX_STR_DIGITS`] ASCII
+/// digits, which an integer the reference cannot read would need.
+fn may_hold_long_integer(text: &str) -> bool {
+    let mut run = 0usize;
+    for b in text.bytes() {
+        if b.is_ascii_digit() {
+            run += 1;
+            if run > PY_INT_MAX_STR_DIGITS {
+                return true;
+            }
+        } else {
+            run = 0;
+        }
+    }
+    false
 }
 
 /// `SequenceScan.checksum()`: the recomputed checksum or the reference's
@@ -422,7 +585,7 @@ pub(crate) fn scan_checksum(
 }
 
 /// Python `str()` of a metadata value.
-fn py_str(value: Option<&Value>) -> String {
+pub(crate) fn py_str(value: Option<&Value>) -> String {
     match value {
         None => "None".into(),
         Some(Value::String(s)) => s.clone(),
@@ -496,7 +659,7 @@ fn py_truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
         Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().0 != 0.0,
+        Value::Number(n) => n.to_f64() != 0.0,
         Value::String(s) => !s.is_empty(),
         Value::Array(a) => !a.is_empty(),
         Value::Object(o) => !o.is_empty(),
@@ -540,55 +703,119 @@ fn framing_message(message: &str, label: &str) -> (String, bool) {
     (format!("Invalid gzip input {label}: {reason}"), exact)
 }
 
-fn read_parent(engine: &Engine, genome: &GenomeInput<'_>) -> Result<Parent, HeaderReportError> {
-    let unsupported = Parent {
-        computed: None,
-        header_type: None,
-        reason: Some("unsupported file type".into()),
-        metadata: None,
+/// How the reference reads one parent file: Tools-Python `cli._parent(path)`,
+/// which `verify-links` (and the `genomeReference` check, spec 007 D-08)
+/// compares, as [`crate::ParentRow::reference`] reports it.
+#[derive(Clone, Debug)]
+pub enum ReferenceParent {
+    /// A checksum was computed: the reference's tuple is `(checksum,
+    /// header_type, None, metadata)`.
+    Read {
+        /// The recomputed FHR-family checksum.
+        checksum: String,
+        /// `FHR`, `FHT`, ... when `schema` parses as a FAIR-bioHeaders schema
+        /// URL (or, for `FHR`, ends in `/fhr.json`); otherwise `None`.
+        header_type: Option<String>,
+        /// The header record, as the reference's `fhr()` holds it.
+        metadata: Value,
+    },
+    /// No checksum: the reference's tuple is `(None, None, reason, None)`.
+    Unread {
+        /// The reference's reason (`str(ValueError)`, `unsupported file
+        /// type`, ...).
+        reason: String,
+        /// Whether `reason` is exactly the reference's text.
+        reason_exact: bool,
+    },
+    /// The reference raises reading it (a PyYAML error, a framing or gzip
+    /// failure).
+    Raised {
+        /// The exception's type name (`ValueError`, `YAMLError`, ...).
+        python_type: String,
+        /// `str(exception)`, exactly when `message_exact`.
+        message: String,
+        /// Whether `message` is exactly the reference's text.
+        message_exact: bool,
+    },
+    /// An engine limit refused it; the reference has none.
+    Limit(Box<Diagnostic>),
+}
+
+/// `_parent`'s reason for a file whose name is not a sequence type.
+const UNSUPPORTED_FILE_TYPE: &str = "unsupported file type";
+
+/// The view of a file the reference does not read as a sequence.
+pub(crate) fn unsupported_parent() -> ReferenceParent {
+    ReferenceParent::Unread {
+        reason: UNSUPPORTED_FILE_TYPE.into(),
+        reason_exact: true,
+    }
+}
+
+/// The reference's view of a parent from the engine's own scan of it, read
+/// as a sequence of `kind` (`None` when a decoding failure came before the
+/// container was known): the scan, or its decoding, framing or limit
+/// failure.
+pub(crate) fn reference_parent(
+    engine: &Engine,
+    label: &str,
+    kind: Option<crate::framing::Kind>,
+    scan: Result<&crate::checksum::Scan, &Diagnostic>,
+    gzip_fault: bool,
+) -> ReferenceParent {
+    let unread = |reason: String| ReferenceParent::Unread {
+        reason,
+        reason_exact: true,
     };
-    let Some(container) = genome.container else {
-        return Ok(unsupported);
-    };
-    let Some(kind) = container.kind() else {
-        return Ok(unsupported);
-    };
-    let scan = match engine.scan_sequence(container, genome.bytes)? {
+    let scan = match scan {
         Ok(scan) => scan,
-        Err(d) if is_limit(&d) => return Err(HeaderReportError::Limit(Box::new(d))),
+        Err(d) if is_limit(d) => return ReferenceParent::Limit(Box::new(d.clone())),
         Err(d) => {
-            let (message, exact) = framing_message(&d.message, genome.label);
-            return Err(raised("ValueError", message, exact));
+            let (message, exact) = framing_message(&d.message, label);
+            // As for the target (`gff3_header_report`): with a gzip fault in
+            // the input too, the reference can raise that fault instead.
+            let exact = exact && !(gzip_fault && framing_failure_needs_gzip_check(d));
+            return ReferenceParent::Raised {
+                python_type: "ValueError".into(),
+                message,
+                message_exact: exact,
+            };
         }
     };
-    let prefix = kind.prefix();
-    let failed = |reason: String| Parent {
-        computed: None,
-        header_type: None,
-        reason: Some(reason),
-        metadata: None,
+    let Some(kind) = kind else {
+        return unsupported_parent();
     };
+    let prefix = kind.prefix();
     if scan.header.is_empty() {
-        return Ok(failed(format!(
+        return unread(format!(
             "No {} FHR metadata header found",
             String::from_utf8_lossy(prefix)
-        )));
+        ));
     }
     let record = match read_header(engine, &scan.header, prefix) {
         Ok(record) => record,
-        Err(ReadFailure::Value(message)) => return Ok(failed(message)),
+        Err(ReadFailure::Value { message, exact }) => {
+            return ReferenceParent::Unread {
+                reason: message,
+                reason_exact: exact,
+            };
+        }
         Err(ReadFailure::Yaml {
             message,
             exact,
             python_type,
         }) => {
-            return Err(raised(python_type, message, exact));
+            return ReferenceParent::Raised {
+                python_type: python_type.into(),
+                message,
+                message_exact: exact,
+            };
         }
-        Err(ReadFailure::Limit(d)) => return Err(HeaderReportError::Limit(d)),
+        Err(ReadFailure::Limit(d)) => return ReferenceParent::Limit(d),
     };
-    let computed = match scan_checksum(engine, &scan, prefix, &record) {
+    let checksum = match scan_checksum(engine, scan, prefix, &record) {
         Ok(c) => c,
-        Err(message) => return Ok(failed(message)),
+        Err(message) => return unread(message),
     };
     let schema = record.get("schema");
     let header_type = match schema.and_then(Value::as_str) {
@@ -596,12 +823,66 @@ fn read_parent(engine: &Engine, genome: &GenomeInput<'_>) -> Result<Parent, Head
         Some(s) if s.ends_with("/fhr.json") => Some("FHR".to_owned()),
         _ => None,
     };
-    Ok(Parent {
-        computed: Some(computed),
+    ReferenceParent::Read {
+        checksum,
         header_type,
-        reason: None,
-        metadata: Some(record),
-    })
+        metadata: record,
+    }
+}
+
+fn read_parent(engine: &Engine, genome: &GenomeSource<'_>) -> Result<Parent, HeaderReportError> {
+    let view = match genome.container.filter(|c| c.kind().is_some()) {
+        None => unsupported_parent(),
+        // Opened in order, as the reference opens them: a genome that raises
+        // comes before a later one that cannot be opened.
+        Some(container) => {
+            match engine.scan_sequence_source(container, open_source(genome.source)?.0)? {
+                Ok(scan) => {
+                    reference_parent(engine, genome.label, container.kind(), Ok(&scan), false)
+                }
+                Err(d) => {
+                    let fault = framing_failure_needs_gzip_check(&d)
+                        && source_gzip_fault(open_source(genome.source)?.0)?;
+                    reference_parent(engine, genome.label, container.kind(), Err(&d), fault)
+                }
+            }
+        }
+    };
+    parent_of(view)
+}
+
+/// The reference's `_parent` tuple of a view, or what it raises. An unread
+/// reason that is not exactly the reference's raises inexactly, so a caller
+/// that must behave as the reference falls back.
+fn parent_of(view: ReferenceParent) -> Result<Parent, HeaderReportError> {
+    match view {
+        ReferenceParent::Read {
+            checksum,
+            header_type,
+            metadata,
+        } => Ok(Parent {
+            computed: Some(checksum),
+            header_type,
+            reason: None,
+            metadata: Some(metadata),
+        }),
+        ReferenceParent::Unread {
+            reason,
+            reason_exact: true,
+        } => Ok(Parent {
+            computed: None,
+            header_type: None,
+            reason: Some(reason),
+            metadata: None,
+        }),
+        ReferenceParent::Unread { reason, .. } => Err(raised("ValueError", reason, false)),
+        ReferenceParent::Raised {
+            python_type,
+            message,
+            message_exact,
+        } => Err(raised(&python_type, message, message_exact)),
+        ReferenceParent::Limit(d) => Err(HeaderReportError::Limit(d)),
+    }
 }
 
 /// `_genome_match(metadata, genome)` (spec 007 D-03, D-08).
@@ -610,7 +891,7 @@ fn genome_match(
     metadata: &Value,
     genome: &GenomeInput<'_>,
 ) -> Result<(GenomeMatch, String), HeaderReportError> {
-    let parent = read_parent(engine, genome)?;
+    let parent = read_parent(engine, &GenomeSource::from(*genome))?;
     let label = genome.label;
     let annotates: Vec<&Value> = match metadata.get("derivedFrom") {
         Some(Value::Array(items)) => items
@@ -871,6 +1152,23 @@ impl Engine {
         reference: &Value,
         parents: &[GenomeInput<'_>],
     ) -> Result<GenomeReferenceResult, HeaderReportError> {
+        let sources: Vec<GenomeSource<'_>> = parents.iter().copied().map(Into::into).collect();
+        self.genome_reference_result_sources(reference, &sources)
+    }
+
+    /// [`Engine::genome_reference_result`] with each genome read from a
+    /// buffer or a file (ABI 0.6), in chunks, never held whole. The result is
+    /// the one the same bytes give as buffers. Genomes are opened in order,
+    /// as the reference opens them, and only those whose container is read.
+    /// A path that is not a regular file fails the call
+    /// (`HeaderReportError::Engine` holding [`EngineError::InvalidArgument`]),
+    /// unread, and one that cannot be opened or read fails it with
+    /// [`EngineError::Io`], unless a genome before it already raises.
+    pub fn genome_reference_result_sources(
+        &self,
+        reference: &Value,
+        parents: &[GenomeSource<'_>],
+    ) -> Result<GenomeReferenceResult, HeaderReportError> {
         guard(|| {
             let read: Vec<Parent> = parents
                 .iter()
@@ -929,7 +1227,7 @@ impl Engine {
             Err(d) => {
                 report.present = true;
                 let (message, mut exact) = framing_message(&d.message, target_label);
-                if exact && !d.message.starts_with("Invalid gzip input") && gzip_fault(target) {
+                if exact && !d.message.starts_with("Invalid gzip input") && gzip_fault(target)? {
                     // The reference decompresses 64 KiB of compressed input
                     // per call and loses that call's output on a gzip error,
                     // so a later gzip fault can be reported before this
@@ -958,7 +1256,12 @@ impl Engine {
             Ok(record) => record,
             Err(failure) => {
                 let message = match failure {
-                    ReadFailure::Value(message) => message,
+                    ReadFailure::Value { message, exact } => {
+                        if !exact {
+                            report.inexact.push("yaml");
+                        }
+                        message
+                    }
                     ReadFailure::Yaml { message, exact, .. } => {
                         if !exact {
                             report.inexact.push("yaml");
@@ -976,6 +1279,12 @@ impl Engine {
             }
         };
         report.yaml = Check::pass("");
+        if record.has_python_number_difference() {
+            // The reference judges (and prints) Python's float or int, not
+            // this exact number (`python-number`, as in FHGM): the schema
+            // verdict and its text may differ.
+            report.inexact.push("schema");
+        }
         let header_type = self.record_header_type(&record);
         report.header_type = Some(header_type.clone());
         report.checksum = match scan_checksum(self, &scan, prefix, &record) {
@@ -1027,7 +1336,7 @@ impl Engine {
             });
         }
         let (links, other): (Vec<_>, Vec<_>) = errors.into_iter().partition(|e| e.link);
-        if other.iter().take(5).any(|e| !e.exact) {
+        if other.iter().take(5).any(|e| !e.exact) && !report.inexact.contains(&"schema") {
             report.inexact.push("schema");
         }
         report.schema = if other.is_empty() {

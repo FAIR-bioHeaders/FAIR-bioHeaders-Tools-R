@@ -329,6 +329,15 @@ fn memory_limit_bounds_retained_sequence_headers() {
                 if expected == Outcome::Limit {
                     let first = report.first_error().unwrap();
                     assert_eq!(first.code, "LIMIT.in-memory-decompressed-bytes");
+                    // The message names the limit, not the bytes counted when it
+                    // was crossed, so it does not depend on how the input is split.
+                    assert_eq!(
+                        first.message,
+                        format!(
+                            "FHR header lines held in memory ({HEADER_COPIES} copies) \
+                             exceed the in-memory limit of {limit} bytes"
+                        )
+                    );
                     assert_eq!(report.layer(Layer::Framing).status, LayerStatus::Limit);
                 }
             }
@@ -923,4 +932,352 @@ fn validate_is_header_only_and_verify_catches_body_findings() {
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A reader that hands out at most `size` bytes per read.
+struct Pieces<'a> {
+    data: &'a [u8],
+    size: usize,
+}
+
+impl std::io::Read for Pieces<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.data.len().min(self.size).min(buffer.len());
+        buffer[..n].copy_from_slice(&self.data[..n]);
+        self.data = &self.data[n..];
+        Ok(n)
+    }
+}
+
+/// Tools#214 (David's supplemental fuzz report, run 47522655561, seqcol
+/// target): a late FHR line in a gzip member that later holds invalid deflate
+/// data gave `R1.gzip-bad-data` read whole and `R10.late-header` read in
+/// pieces, because the decompression call that met the invalid data dropped
+/// the bytes it had already inflated. Findings come in input order on every
+/// entry point and chunking: the late line (R10) when it comes first,
+/// `R1.gzip-bad-data` when the invalid data comes first; and Validate, which
+/// stops at the end of the header block, is unaffected by either. vitalStats
+/// keeps the reference's 1 MiB read windows (`read_chunks`): a window that
+/// never completes is never framed, so in these small inputs the gzip error
+/// wins there, as in the reference, for every split too.
+///
+/// A pinned, deliberate divergence (review of #289): for `late-then-bad`
+/// the reference (Tools-Python a61e185, `fhr-fasta-validate` and
+/// `fhr-fasta-strip`) says `Invalid gzip input ...: Error -3 while
+/// decompressing data: invalid block type` (R1), because a zlib error loses
+/// its whole 1 MiB read window. The engine reports the earlier late line
+/// (R10) on verify, SeqCol and strip; a change back to R1 must fail here.
+/// The parent and header-report views mark that text inexact (research R4).
+#[test]
+fn late_header_and_bad_deflate_report_in_input_order_for_every_split() {
+    use fair_bioheaders_tools::{SeqColError, StripError, VitalStatsError};
+    // A gzip member: a stored block holding `data`, then a block of the
+    // reserved type 3 (invalid deflate data).
+    let stored_then_invalid = |data: &[u8]| {
+        let mut member = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff];
+        let length = u16::try_from(data.len()).unwrap();
+        member.push(0);
+        member.extend(length.to_le_bytes());
+        member.extend((!length).to_le_bytes());
+        member.extend_from_slice(data);
+        member.push(0b111);
+        member
+    };
+    let cases = [
+        (
+            "late-then-bad",
+            stored_then_invalid(&fasta(FHR21, ">s\nACGT\n;~genome: late\n")),
+            "R10.late-header",
+            "R1.gzip-bad-data",
+        ),
+        (
+            "bad-then-late",
+            stored_then_invalid(&fasta(FHR21, ">s\nACGT\n")),
+            "R1.gzip-bad-data",
+            "R1.gzip-bad-data",
+        ),
+        // Fewer than 16 decoded bytes before the fault (review of #289):
+        // a named container frames them at once on every entry point.
+        (
+            "short-late-then-bad",
+            stored_then_invalid(b">a\nA\n;~x: 1\n"),
+            "R10.late-header",
+            "R1.gzip-bad-data",
+        ),
+        // The fuzz input itself, minimised (`cargo fuzz tmin`): no FHR
+        // header, a `;~` line after a record, then invalid deflate data.
+        (
+            "fuzz-minimised",
+            include_bytes!("corpus/regression-seqcol-gzip-late-header.bin")[1..].to_vec(),
+            "R10.late-header",
+            "R1.gzip-bad-data",
+        ),
+    ];
+    let e = engine();
+    let dir = std::env::temp_dir().join(format!("fh-latebad-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, data, code, windowed) in cases {
+        let path = dir.join(name);
+        std::fs::write(&path, &data).unwrap();
+        let mut sizes: Vec<usize> = (1..=16).collect();
+        sizes.extend([64, 4096, data.len()]);
+        let verify = |op: Operation| {
+            let mut reports = vec![
+                (
+                    "bytes".to_string(),
+                    e.verify_bytes(op, Container::Fasta, &data).unwrap(),
+                ),
+                (
+                    "path".to_string(),
+                    e.verify_path(op, Container::Fasta, &path).unwrap(),
+                ),
+            ];
+            for &size in &sizes {
+                reports.push((
+                    format!("reader {size}"),
+                    e.verify_reader(op, Container::Fasta, Pieces { data: &data, size })
+                        .unwrap(),
+                ));
+                let mut stream = e.stream(op, Container::Fasta);
+                for chunk in data.chunks(size) {
+                    stream.feed(chunk).unwrap();
+                }
+                reports.push((format!("stream {size}"), stream.finish().unwrap()));
+            }
+            reports
+        };
+        for (entry, report) in verify(Operation::Verify) {
+            assert_eq!(
+                report.first_error().map(|d| d.code),
+                Some(code),
+                "{name} verify {entry}"
+            );
+        }
+        if !matches!(name, "fuzz-minimised" | "short-late-then-bad") {
+            for (entry, report) in verify(Operation::Validate) {
+                assert_eq!(
+                    report.outcome,
+                    Outcome::Valid,
+                    "{name} validate {entry}: {:?}",
+                    report.first_error()
+                );
+            }
+        }
+        for &size in &sizes {
+            let pieces = || Pieces { data: &data, size };
+            match e.seqcol_reader(pieces()) {
+                Err(SeqColError::Framing(d)) => assert_eq!(d.code, code, "{name} {size}"),
+                other => panic!("{name} seqcol {size}: {other:?}"),
+            }
+            match e.vital_stats_reader(pieces()) {
+                Err(VitalStatsError::Framing(d)) => {
+                    assert_eq!(d.code, windowed, "{name} {size}");
+                }
+                other => panic!("{name} vitalStats {size}: {other:?}"),
+            }
+            match e.strip_reader(Container::Fasta, pieces(), Vec::new()) {
+                Err(StripError::Framing { diagnostic, .. }) => {
+                    assert_eq!(diagnostic.code, code, "{name} {size}");
+                }
+                other => panic!("{name} strip {size}: {other:?}"),
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Review of #289 (finding 2; spec 011 research R4): a parent whose framing
+/// fails (a late FHR line) in gzip input that also has a gzip fault may be
+/// raised by the reference as that gzip fault, so its reference text is
+/// inexact; without a gzip fault it stays exact. Buffer and path alike.
+#[test]
+fn parent_framing_failure_with_gzip_fault_is_inexact() {
+    use fair_bioheaders_tools::header_report::ReferenceParent;
+    use fair_bioheaders_tools::{InputSource, ParentLinkOptions, ParentSource};
+    use std::io::Write;
+    let late = fasta(FHR21, ">s\nACGT\n;~genome: late\n");
+    let gz = |data: &[u8]| {
+        let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        e.write_all(data).unwrap();
+        e.finish().unwrap()
+    };
+    let mut late_then_bad = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff, 0];
+    let length = u16::try_from(late.len()).unwrap();
+    late_then_bad.extend(length.to_le_bytes());
+    late_then_bad.extend((!length).to_le_bytes());
+    late_then_bad.extend_from_slice(&late);
+    late_then_bad.push(0b111);
+    let mut late_bad_crc = gz(&late);
+    let n = late_bad_crc.len();
+    late_bad_crc[n - 8] ^= 0xff;
+    let target = fasta(FHR21, ">s\nACGT\n");
+    let e = engine();
+    let dir = std::env::temp_dir().join(format!("fh-parentexact-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, data, exact) in [
+        ("late-then-bad-deflate", late_then_bad, false),
+        ("late-bad-crc", late_bad_crc, false),
+        ("late-clean-gzip", gz(&late), true),
+        ("late-plain", late.clone(), true),
+    ] {
+        let path = dir.join(name);
+        std::fs::write(&path, &data).unwrap();
+        for source in [InputSource::Bytes(&data), InputSource::Path(&path)] {
+            let parents = [ParentSource {
+                label: name,
+                container: Container::Fasta,
+                source,
+            }];
+            let report = e
+                .verify_parent_links_sources(
+                    InputSource::Bytes(&target),
+                    &parents,
+                    &ParentLinkOptions::default(),
+                )
+                .unwrap();
+            match &report.parents[0].reference {
+                ReferenceParent::Raised {
+                    message,
+                    message_exact,
+                    ..
+                } => {
+                    assert!(message.contains("after sequence data"), "{name}: {message}");
+                    assert_eq!(*message_exact, exact, "{name} {source:?}");
+                }
+                other => panic!("{name}: {other:?}"),
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Review of #289 (5a, 5b): container sniffing (`Auto`) and the GFF3 line-1
+/// check (G1) give the whole input's result for every split, on verify
+/// streams and strip readers. Sniffing reads past blank lines to the first
+/// other byte (up to 64 KiB), so JSON after 16 or more blank bytes is JSON
+/// however it arrives; a blank-led bad version line is G1 in pieces too.
+#[test]
+fn sniffing_and_gff3_line_one_are_split_independent() {
+    let inputs: Vec<(Container, Vec<u8>)> = vec![
+        (
+            Container::Auto,
+            b"                    {\"a\": 1}\n".to_vec(),
+        ),
+        (
+            Container::Auto,
+            b"\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n{\"schema\":\t\"x\"}\n".to_vec(),
+        ),
+        (Container::Auto, b"                 \ta: 1\n".to_vec()),
+        (
+            Container::Auto,
+            b"\xef\xbb\xbf  \n\n\n\n\n\n\n\n\n\n\n\n\n\n[1]".to_vec(),
+        ),
+        (Container::Auto, b"   \n".to_vec()),
+        (
+            Container::Gff3,
+            b"\t\t\t\t##gff-version 3x\n##sequence-region\n".to_vec(),
+        ),
+        (
+            Container::Gff3,
+            b"  ##gff-version 3\n#~a: 1\nchr1\t.\n".to_vec(),
+        ),
+        (Container::Gff3, b"\t##gff-versio".to_vec()),
+        // Review of #291: line 1 settled by a blank last piece is data, so
+        // the `#~` line after it is late (R10), as in the reference.
+        (Container::Gff3, b" \t ##\n#~schema: x\n".to_vec()),
+        (Container::Gff3, b"  ##\n#~aaaaaa".to_vec()),
+    ];
+    let strip_key =
+        |r: Result<fair_bioheaders_tools::StripSummary, fair_bioheaders_tools::StripError>| match r
+        {
+            Ok(summary) => format!("ok {summary:?}"),
+            Err(fair_bioheaders_tools::StripError::Framing { diagnostic, .. }) => {
+                format!("framing {}", diagnostic.code)
+            }
+            Err(other) => format!("{other:?}"),
+        };
+    let e = engine();
+    for (container, data) in inputs {
+        let label = String::from_utf8_lossy(&data).into_owned();
+        let whole = e.verify_bytes(Operation::Verify, container, &data).unwrap();
+        let whole_strip = strip_key(e.strip_bytes(container, &data).map(|x| x.1));
+        for size in 1..=data.len() {
+            let mut stream = e.stream(Operation::Verify, container);
+            for chunk in data.chunks(size) {
+                stream.feed(chunk).unwrap();
+            }
+            assert_eq!(
+                stream.finish().unwrap(),
+                whole,
+                "{label:?} verify chunk {size}"
+            );
+            let strip = e.strip_reader(container, Pieces { data: &data, size }, Vec::new());
+            assert_eq!(
+                strip_key(strip),
+                whole_strip,
+                "{label:?} strip chunk {size}"
+            );
+        }
+    }
+}
+
+/// Review of #291 (findings 2 and 4): the sniffing bound and a GFF3 line 1
+/// over the header-bytes limit, at sizes around 64 KiB, for verify and
+/// strip. Blanks up to 65,535 bytes then JSON sniff as JSON; from 65,536
+/// blank bytes sniffing stops (YAML). A 2 MB data line 1 passes every split.
+#[test]
+fn sniff_limit_and_long_gff3_line_one_at_large_splits() {
+    let strip_key =
+        |r: Result<fair_bioheaders_tools::StripSummary, fair_bioheaders_tools::StripError>| match r
+        {
+            Ok(summary) => format!("ok {summary:?}"),
+            Err(fair_bioheaders_tools::StripError::Framing { diagnostic, .. }) => {
+                format!("framing {}", diagnostic.code)
+            }
+            Err(other) => format!("{other:?}"),
+        };
+    let mut inputs: Vec<(Container, Vec<u8>, Option<Container>)> = Vec::new();
+    for (blanks, sniffed) in [
+        (65_535usize, Container::MetadataJson),
+        (65_536, Container::MetadataYaml),
+        (65_537, Container::MetadataYaml),
+    ] {
+        let mut data = vec![b'\n'; blanks];
+        data.extend_from_slice(b"{\"a\": 1}\n");
+        inputs.push((Container::Auto, data, Some(sniffed)));
+    }
+    let mut long = b"chr1\t".to_vec();
+    long.extend(std::iter::repeat_n(b'A', 2_000_000));
+    long.extend_from_slice(b"\nchr2\n");
+    inputs.push((Container::Gff3, long, None));
+    let e = engine();
+    for (container, data, sniffed) in inputs {
+        let whole = e.verify_bytes(Operation::Verify, container, &data).unwrap();
+        if let Some(sniffed) = sniffed {
+            assert_eq!(whole.container, sniffed, "{} bytes", data.len());
+        }
+        let whole_strip = strip_key(e.strip_bytes(container, &data).map(|x| x.1));
+        for size in [1usize, 7, 4096, 65_535, 65_536, 65_537, data.len()] {
+            if size == 1 && data.len() > 100_000 {
+                continue;
+            }
+            let mut stream = e.stream(Operation::Verify, container);
+            for chunk in data.chunks(size) {
+                stream.feed(chunk).unwrap();
+            }
+            assert_eq!(
+                stream.finish().unwrap(),
+                whole,
+                "{} bytes, chunk {size}",
+                data.len()
+            );
+            let strip = e.strip_reader(container, Pieces { data: &data, size }, Vec::new());
+            assert_eq!(
+                strip_key(strip),
+                whole_strip,
+                "{} bytes, strip chunk {size}",
+                data.len()
+            );
+        }
+    }
 }

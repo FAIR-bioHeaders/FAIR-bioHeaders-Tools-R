@@ -14,13 +14,10 @@ use flate2::{Decompress, FlushDecompress, Status};
 /// The gzip magic bytes.
 pub const MAGIC: [u8; 2] = [0x1f, 0x8b];
 
-const FTEXT: u8 = 1;
 const FHCRC: u8 = 2;
 const FEXTRA: u8 = 4;
 const FNAME: u8 = 8;
 const FCOMMENT: u8 = 16;
-/// Header fields longer than this are refused (names, comments, extra data).
-const MAX_HEADER_FIELD: usize = 1 << 20;
 
 /// A gzip failure.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,8 +36,8 @@ fn error(code: Code, message: &str) -> GzipError {
 }
 
 enum State {
-    /// Collecting a member header.
-    Header(Vec<u8>),
+    /// Reading a member header.
+    Header(Box<Header>),
     /// Inflating member data.
     Data,
     /// Collecting the 8-byte trailer.
@@ -68,18 +65,141 @@ impl Default for Decoder {
     }
 }
 
+/// The inflater's state as zlib-rs 0.6.9 allocates it (`inflate::init`,
+/// through flate2's `Decompress::new`): one block holding its state and its
+/// 32 KiB window, of exactly this size and [`INFLATER_ALIGN`]. zlib-rs's
+/// constructor asserts that this allocation succeeds (it has no fallible
+/// constructor), so where memory only grows (Wasm) [`Decoder::try_new`]
+/// first reserves a block of this exact layout and frees it, then
+/// constructs (Tools#310).
+///
+/// The size is zlib-rs's `InflateAllocOffsets::new`: its `State` rounded up
+/// to 64 bytes, then the window and its 64-byte pad, plus 63 bytes of
+/// alignment slack, rounded up to 64. `State` depends on the target: its
+/// pointer-sized fields, and its `Crc32Fold`, which only on x86_64 holds a
+/// PCLMULQDQ accumulator (four 128-bit registers). So it is 47,360 bytes on
+/// wasm32 (the value the module's allocator hands over, proved by the
+/// fault-injection build's `fh_test_inflater` in Node and Chicory), 47,552
+/// on x86_64 and 47,488 on aarch64 (pinned natively by
+/// `tests/gzip_decoder_memory.rs`, which fails if a zlib-rs update changes
+/// them). Elsewhere natively the value is unmeasured and unused: the
+/// reservation is made only in Wasm.
+pub const INFLATER_BYTES: usize = if cfg!(target_arch = "wasm32") {
+    47_360
+} else if cfg!(target_arch = "x86_64") {
+    47_552
+} else {
+    47_488
+};
+
+/// The alignment of the inflater's block ([`INFLATER_BYTES`]).
+pub const INFLATER_ALIGN: usize = 64;
+
+/// One [`INFLATER_ALIGN`]-aligned unit of the inflater's block, so that a
+/// `Vec` of them has its exact layout without unsafe code.
+#[repr(C, align(64))]
+struct InflaterUnit([u8; INFLATER_ALIGN]);
+
+const _: () = assert!(std::mem::align_of::<InflaterUnit>() == INFLATER_ALIGN);
+const _: () = assert!(INFLATER_BYTES % INFLATER_ALIGN == 0);
+
+/// The decoder's output buffer.
+const OUTPUT_BYTES: usize = 64 * 1024;
+
+/// [`Decoder::try_new`] could not have its memory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecoderMemory {
+    /// What could not be allocated.
+    pub what: &'static str,
+    /// Its size in bytes.
+    pub bytes: usize,
+}
+
+impl std::fmt::Display for DecoderMemory {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{DECODER_MEMORY} ({}, {} bytes)", self.what, self.bytes)
+    }
+}
+
+impl std::error::Error for DecoderMemory {}
+
+impl DecoderMemory {
+    /// The message of the caller's `OutOfMemory` error.
+    pub fn out_of_memory_message(&self) -> String {
+        format!("{self}; use a host with more memory")
+    }
+}
+
+/// The start of [`DecoderMemory`]'s message.
+const DECODER_MEMORY: &str = "memory ran out making the gzip decoder";
+
+/// When `error` is [`crate::EngineError::DecoderMemory`] (how a pump or a
+/// read reports [`DecoderMemory`]), the message for the caller's
+/// `OutOfMemory` error: running out of memory is the host's condition,
+/// never a verdict (Tools#310). The C ABI and the Wasm module report it as
+/// `FH_E_RANGE`, Python as `MemoryError`.
+pub fn decoder_memory(error: &crate::EngineError) -> Option<String> {
+    match error {
+        crate::EngineError::DecoderMemory(m) => Some(m.out_of_memory_message()),
+        _ => None,
+    }
+}
+
 impl Decoder {
-    /// A decoder positioned at the first member header.
+    /// A decoder positioned at the first member header. Its memory is
+    /// allocated infallibly; see [`Decoder::try_new`].
     pub fn new() -> Decoder {
-        Decoder {
-            state: State::Header(Vec::new()),
-            inflate: Decompress::new(false),
+        match Self::try_new() {
+            Ok(decoder) => decoder,
+            Err(e) => panic!("{e}"),
+        }
+    }
+
+    /// [`Decoder::new`], with its large allocations fallible: the 64 KiB
+    /// output buffer is reserved fallibly, and where memory only grows
+    /// (Wasm; `combine::room::RESERVED`) a block of the inflater's exact
+    /// layout ([`INFLATER_BYTES`], [`INFLATER_ALIGN`]) is reserved and freed
+    /// just before the inflater is made, with no allocation in between
+    /// (Tools#310). The inflater's own allocation cannot report failure
+    /// (zlib-rs asserts it), so this reservation decides: in the Wasm module
+    /// the allocator keeps that freed block for the inflater's request,
+    /// which then cannot fail; elsewhere it is a probe. What is left are
+    /// the decoder's small allocations (the boxed member header, under
+    /// 200 bytes).
+    pub fn try_new() -> Result<Decoder, DecoderMemory> {
+        // In `new`'s order (the member header, the inflater, the output
+        // buffer), so the heap the decoder leaves when dropped is the one
+        // it always left.
+        let state = State::Header(Box::default());
+        if crate::combine::room::RESERVED {
+            let mut block = Vec::<InflaterUnit>::new();
+            block
+                .try_reserve_exact(INFLATER_BYTES / INFLATER_ALIGN)
+                .map_err(|_| DecoderMemory {
+                    what: "the inflater's state and window",
+                    bytes: INFLATER_BYTES,
+                })?;
+            drop(block);
+        }
+        // Nothing may be allocated between the block's release and this.
+        let inflate = Decompress::new(false);
+        let mut output = Vec::new();
+        output
+            .try_reserve_exact(OUTPUT_BYTES)
+            .map_err(|_| DecoderMemory {
+                what: "its output buffer",
+                bytes: OUTPUT_BYTES,
+            })?;
+        output.resize(OUTPUT_BYTES, 0);
+        Ok(Decoder {
+            state,
+            inflate,
             crc: crc32fast::Hasher::new(),
             size: 0,
             members: 0,
-            output: vec![0; 64 * 1024],
+            output,
             decompressed: 0,
-        }
+        })
     }
 
     /// Decompressed bytes produced so far.
@@ -94,42 +214,40 @@ impl Decoder {
         mut input: &[u8],
         out: &mut dyn FnMut(&[u8]) -> Result<(), E>,
     ) -> Result<(), PushError<E>> {
-        while !input.is_empty() {
+        // A call that fills the output buffer may hold more output back
+        // with no input left; it is drained before returning, so how the
+        // input was split never decides which bytes the sink has seen.
+        let mut drain = false;
+        while !input.is_empty() || drain {
+            drain = false;
             match &mut self.state {
-                State::Header(buffer) => {
-                    // Take bytes until the header parses or is known incomplete.
-                    let take = input.len();
-                    let before = buffer.len();
-                    buffer.extend_from_slice(&input[..take]);
-                    match parse_header(buffer).map_err(PushError::Gzip)? {
-                        Some(length) => {
-                            let used = length - before;
-                            input = &input[used..];
-                            self.inflate.reset(false);
-                            self.crc = crc32fast::Hasher::new();
-                            self.size = 0;
-                            self.state = State::Data;
-                        }
-                        None => {
-                            input = &input[take..];
-                        }
+                State::Header(header) => {
+                    // Only the header's own bytes are taken; its name and
+                    // comment are skipped, never held, whatever their length.
+                    let (used, done) = header.feed(input).map_err(PushError::Gzip)?;
+                    input = &input[used..];
+                    if done {
+                        self.inflate.reset(false);
+                        self.crc = crc32fast::Hasher::new();
+                        self.size = 0;
+                        self.state = State::Data;
                     }
                 }
                 State::Data => {
                     let before_in = self.inflate.total_in();
                     let before_out = self.inflate.total_out();
-                    let status = self
-                        .inflate
-                        .decompress(input, &mut self.output, FlushDecompress::None)
-                        .map_err(|e| {
-                            PushError::Gzip(error(
-                                Code::R1GzipData,
-                                &format!("invalid deflate data ({e})"),
-                            ))
-                        })?;
+                    let status =
+                        self.inflate
+                            .decompress(input, &mut self.output, FlushDecompress::None);
                     let consumed = (self.inflate.total_in() - before_in) as usize;
                     let produced = (self.inflate.total_out() - before_out) as usize;
                     input = &input[consumed..];
+                    // Bytes inflated before invalid deflate data go out
+                    // first, even from the call that fails: how the
+                    // compressed input is split into calls must not decide
+                    // whether the sink sees them, so an error the sink finds
+                    // in them (a late header line) wins, as it does when the
+                    // input arrives in smaller pieces (Tools#214).
                     if produced > 0 {
                         let piece = &self.output[..produced];
                         self.crc.update(piece);
@@ -137,8 +255,16 @@ impl Decoder {
                         self.decompressed += produced as u64;
                         out(piece).map_err(PushError::Sink)?;
                     }
+                    let status = status.map_err(|e| {
+                        PushError::Gzip(error(
+                            Code::R1GzipData,
+                            &format!("invalid deflate data ({e})"),
+                        ))
+                    })?;
                     if status == Status::StreamEnd {
                         self.state = State::Trailer(Vec::with_capacity(8));
+                    } else if produced == self.output.len() {
+                        drain = true;
                     } else if consumed == 0 && produced == 0 {
                         // Needs more input than this call holds.
                         if input.is_empty() {
@@ -178,7 +304,7 @@ impl Decoder {
                     } else {
                         // A new member, or garbage: zlib decides once it has
                         // two bytes (one alone is a truncated member).
-                        self.state = State::Header(Vec::new());
+                        self.state = State::Header(Box::default());
                     }
                 }
                 State::Padding => {
@@ -199,13 +325,12 @@ impl Decoder {
     pub fn finish(&mut self) -> Result<(), GzipError> {
         match &self.state {
             State::Between | State::Padding => Ok(()),
-            State::Header(buffer) if buffer.is_empty() && self.members == 0 => {
-                Err(error(Code::R1GzipTruncated, "truncated gzip member"))
+            State::Header(header) if header.fixed.len() >= 2 && header.fixed[..2] != MAGIC => {
+                Err(error(
+                    Code::R1GzipTrailing,
+                    "incorrect header check (not a gzip member)",
+                ))
             }
-            State::Header(buffer) if buffer.len() >= 2 && buffer[..2] != MAGIC => Err(error(
-                Code::R1GzipTrailing,
-                "incorrect header check (not a gzip member)",
-            )),
             _ => Err(error(Code::R1GzipTruncated, "truncated gzip member")),
         }
     }
@@ -220,65 +345,148 @@ pub enum PushError<E> {
     Sink(E),
 }
 
-/// The header length when `buffer` holds a complete valid header, `None` if
-/// more bytes are needed.
-fn parse_header(buffer: &[u8]) -> Result<Option<usize>, GzipError> {
-    // zlib reads the header two bytes at a time: the magic, then the method
-    // and flags together, so a shorter header is a truncated member.
-    if buffer.len() >= 2 && buffer[..2] != MAGIC {
-        return Err(error(
-            Code::R1GzipTrailing,
-            "incorrect header check (not a gzip member)",
-        ));
+/// Where a member header is being read.
+#[derive(Default)]
+enum HeaderStage {
+    /// The 10 fixed bytes.
+    #[default]
+    Fixed,
+    /// The 2-byte FEXTRA length.
+    ExtraLength,
+    /// FEXTRA data bytes still to skip.
+    Extra(usize),
+    /// The FNAME field, up to its NUL.
+    Name,
+    /// The FCOMMENT field, up to its NUL.
+    Comment,
+    /// The 2-byte FHCRC.
+    Crc,
+}
+
+/// A member header read as it arrives (RFC 1952), checked as zlib checks
+/// it. Variable fields are skipped without being held, so any length is
+/// accepted, as zlib (and the reference) accept it, and memory stays
+/// bounded; FHCRC is checked against a running CRC of the header bytes.
+#[derive(Default)]
+struct Header {
+    fixed: Vec<u8>,
+    stage: HeaderStage,
+    /// FEXTRA length or FHCRC bytes collected so far.
+    pair: Vec<u8>,
+    crc: crc32fast::Hasher,
+}
+
+impl Header {
+    fn flags(&self) -> u8 {
+        self.fixed[3]
     }
-    if buffer.len() >= 4 && buffer[2] != 8 {
-        return Err(error(Code::R1GzipHeader, "unknown compression method"));
+
+    /// The stage after `stage`, skipping fields the flags leave out; `None`
+    /// once the header is complete.
+    fn next(&self, stage: &HeaderStage) -> Option<HeaderStage> {
+        let flags = self.flags();
+        let order = [
+            (FEXTRA, HeaderStage::ExtraLength),
+            (FNAME, HeaderStage::Name),
+            (FCOMMENT, HeaderStage::Comment),
+            (FHCRC, HeaderStage::Crc),
+        ];
+        let after = match stage {
+            HeaderStage::Fixed => 0,
+            HeaderStage::ExtraLength | HeaderStage::Extra(_) => 1,
+            HeaderStage::Name => 2,
+            HeaderStage::Comment => 3,
+            HeaderStage::Crc => 4,
+        };
+        order
+            .into_iter()
+            .skip(after)
+            .find(|(flag, _)| flags & flag != 0)
+            .map(|(_, stage)| stage)
     }
-    if buffer.len() >= 4 && buffer[3] & 0xe0 != 0 {
-        return Err(error(Code::R1GzipHeader, "unknown header flags set"));
-    }
-    if buffer.len() < 10 {
-        return Ok(None);
-    }
-    let flags = buffer[3];
-    let _ = FTEXT;
-    let mut position = 10;
-    if flags & FEXTRA != 0 {
-        if buffer.len() < position + 2 {
-            return Ok(None);
-        }
-        let length = u16::from_le_bytes([buffer[position], buffer[position + 1]]) as usize;
-        position += 2;
-        if buffer.len() < position + length {
-            return Ok(None);
-        }
-        position += length;
-    }
-    for flag in [FNAME, FCOMMENT] {
-        if flags & flag != 0 {
-            match buffer[position..].iter().position(|b| *b == 0) {
-                Some(end) => position += end + 1,
-                None => {
-                    if buffer.len() - position > MAX_HEADER_FIELD {
-                        return Err(error(Code::R1GzipHeader, "header field too long"));
+
+    /// Read header bytes from `input`: how many it used, and whether the
+    /// header is complete.
+    fn feed(&mut self, input: &[u8]) -> Result<(usize, bool), GzipError> {
+        let mut used = 0;
+        while used < input.len() {
+            let rest = &input[used..];
+            let (taken, finished) = match &mut self.stage {
+                HeaderStage::Fixed => {
+                    // zlib reads the magic, then the method and flags, two
+                    // bytes at a time: a shorter header is a truncated member.
+                    let take = (10 - self.fixed.len()).min(rest.len());
+                    self.fixed.extend_from_slice(&rest[..take]);
+                    if self.fixed.len() >= 2 && self.fixed[..2] != MAGIC {
+                        return Err(error(
+                            Code::R1GzipTrailing,
+                            "incorrect header check (not a gzip member)",
+                        ));
                     }
-                    return Ok(None);
+                    if self.fixed.len() >= 4 && self.fixed[2] != 8 {
+                        return Err(error(Code::R1GzipHeader, "unknown compression method"));
+                    }
+                    if self.fixed.len() >= 4 && self.fixed[3] & 0xe0 != 0 {
+                        return Err(error(Code::R1GzipHeader, "unknown header flags set"));
+                    }
+                    (take, self.fixed.len() == 10)
                 }
+                HeaderStage::ExtraLength => {
+                    let take = (2 - self.pair.len()).min(rest.len());
+                    self.pair.extend_from_slice(&rest[..take]);
+                    (take, self.pair.len() == 2)
+                }
+                HeaderStage::Extra(left) => {
+                    let take = (*left).min(rest.len());
+                    *left -= take;
+                    (take, *left == 0)
+                }
+                HeaderStage::Name | HeaderStage::Comment => {
+                    match rest.iter().position(|b| *b == 0) {
+                        Some(end) => (end + 1, true),
+                        None => (rest.len(), false),
+                    }
+                }
+                HeaderStage::Crc => {
+                    let take = (2 - self.pair.len()).min(rest.len());
+                    self.pair.extend_from_slice(&rest[..take]);
+                    used += take;
+                    if self.pair.len() < 2 {
+                        continue;
+                    }
+                    let stated = u16::from_le_bytes([self.pair[0], self.pair[1]]);
+                    let computed = (self.crc.clone().finalize() & 0xffff) as u16;
+                    if stated != computed {
+                        return Err(error(Code::R1GzipHeaderCrc, "header crc mismatch"));
+                    }
+                    return Ok((used, true));
+                }
+            };
+            self.crc.update(&rest[..taken]);
+            used += taken;
+            if !finished {
+                continue;
+            }
+            let stage = std::mem::take(&mut self.stage);
+            let next = match stage {
+                HeaderStage::ExtraLength => {
+                    let length = usize::from(u16::from_le_bytes([self.pair[0], self.pair[1]]));
+                    self.pair.clear();
+                    if length > 0 {
+                        Some(HeaderStage::Extra(length))
+                    } else {
+                        self.next(&HeaderStage::Extra(0))
+                    }
+                }
+                other => self.next(&other),
+            };
+            match next {
+                Some(stage) => self.stage = stage,
+                None => return Ok((used, true)),
             }
         }
+        Ok((used, false))
     }
-    if flags & FHCRC != 0 {
-        if buffer.len() < position + 2 {
-            return Ok(None);
-        }
-        let stated = u16::from_le_bytes([buffer[position], buffer[position + 1]]);
-        let computed = (crc32fast::hash(&buffer[..position]) & 0xffff) as u16;
-        if stated != computed {
-            return Err(error(Code::R1GzipHeaderCrc, "header crc mismatch"));
-        }
-        position += 2;
-    }
-    Ok(Some(position))
 }
 
 #[cfg(test)]
@@ -332,6 +540,209 @@ mod tests {
                 Code::R1GzipTruncated
             );
         }
+    }
+
+    /// A gzip member: a stored block holding `data`, then a block of the
+    /// reserved type 3, which is invalid deflate data.
+    fn stored_then_invalid(data: &[u8]) -> Vec<u8> {
+        let mut member = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff];
+        let length = u16::try_from(data.len()).unwrap();
+        member.push(0); // BFINAL 0, BTYPE 00 (stored)
+        member.extend(length.to_le_bytes());
+        member.extend((!length).to_le_bytes());
+        member.extend_from_slice(data);
+        member.push(0b111); // BFINAL 1, BTYPE 11 (reserved)
+        member
+    }
+
+    /// What the fix below relies on (review of #289): when a flate2 (zlib-rs)
+    /// call fails on invalid deflate data, `total_out` already counts the
+    /// bytes it wrote before the failure, and `total_in` the bytes it read.
+    /// A flate2 or zlib-rs update that changes this must fail here.
+    #[test]
+    fn flate2_counts_output_written_before_an_error() {
+        let data = b">a\nAC\n;~x: 1\n";
+        let member = stored_then_invalid(data);
+        let raw = &member[10..];
+        let mut inflate = Decompress::new(false);
+        let mut output = vec![0u8; 1024];
+        let status = inflate.decompress(raw, &mut output, FlushDecompress::None);
+        assert!(status.is_err());
+        assert_eq!(inflate.total_out(), data.len() as u64);
+        assert_eq!(&output[..data.len()], data);
+        assert!(inflate.total_in() > data.len() as u64);
+    }
+
+    /// Tools#214 (fuzz, seqcol): the bytes inflated before invalid deflate
+    /// data reach the sink, then the error, however the input is split. The
+    /// call that met the error used to drop its output, so a sink error in
+    /// it (a late header line) surfaced only when the input came in pieces.
+    #[test]
+    fn output_before_invalid_deflate_is_kept_for_every_split() {
+        let data = b">a\nAC\n;~x: 1\n";
+        let member = stored_then_invalid(data);
+        for size in 1..=member.len() {
+            let mut decoder = Decoder::new();
+            let mut output = Vec::new();
+            let mut failure = None;
+            for piece in member.chunks(size) {
+                let pushed = decoder.push::<()>(piece, &mut |d| {
+                    output.extend_from_slice(d);
+                    Ok(())
+                });
+                if let Err(PushError::Gzip(g)) = pushed {
+                    failure = Some(g.code);
+                    break;
+                }
+            }
+            assert_eq!(output, data, "chunk {size}");
+            assert_eq!(failure, Some(Code::R1GzipData), "chunk {size}");
+            // A sink that stops on those bytes stops the decoder first.
+            let mut decoder = Decoder::new();
+            let mut stopped = Ok(());
+            for piece in member.chunks(size) {
+                stopped = decoder.push(piece, &mut |_| Err("sink"));
+                if stopped.is_err() {
+                    break;
+                }
+            }
+            assert!(
+                matches!(stopped, Err(PushError::Sink("sink"))),
+                "chunk {size}"
+            );
+        }
+    }
+
+    /// Tools#214 (fuzz, gzip target): a call that filled the output buffer
+    /// with no input left held the rest of its output back until the next
+    /// push, so a member cut short lost different bytes for different
+    /// splits. The decoder drains it before returning.
+    #[test]
+    fn full_output_buffer_is_drained_for_every_split() {
+        let input = include_bytes!("../tests/corpus/regression-gzip-full-output-drain.bin");
+        let run = |size: usize| {
+            let mut decoder = Decoder::new();
+            let mut output = Vec::new();
+            let mut failure = None;
+            for piece in input.chunks(size) {
+                let pushed = decoder.push::<()>(piece, &mut |d| {
+                    output.extend_from_slice(d);
+                    Ok(())
+                });
+                if let Err(PushError::Gzip(g)) = pushed {
+                    failure = Some(g.code);
+                    break;
+                }
+            }
+            if failure.is_none() {
+                failure = decoder.finish().err().map(|g| g.code);
+            }
+            (output, failure)
+        };
+        let whole = run(input.len());
+        assert_eq!(whole.1, Some(Code::R1GzipTruncated));
+        for size in 1..=64 {
+            assert!(run(size) == whole, "chunk {size}");
+        }
+    }
+
+    /// A member with optional header fields; `hcrc` appends a header CRC,
+    /// correct or (with `bad`) not.
+    fn member_with(
+        data: &[u8],
+        extra: Option<&[u8]>,
+        name: Option<&[u8]>,
+        comment: Option<&[u8]>,
+        hcrc: Option<bool>,
+    ) -> Vec<u8> {
+        let mut flags = 0;
+        for (flag, on) in [
+            (FEXTRA, extra.is_some()),
+            (FNAME, name.is_some()),
+            (FCOMMENT, comment.is_some()),
+            (FHCRC, hcrc.is_some()),
+        ] {
+            if on {
+                flags |= flag;
+            }
+        }
+        let mut member = vec![0x1f, 0x8b, 8, flags, 0, 0, 0, 0, 0, 0xff];
+        if let Some(extra) = extra {
+            member.extend(u16::try_from(extra.len()).unwrap().to_le_bytes());
+            member.extend_from_slice(extra);
+        }
+        for field in [name, comment].into_iter().flatten() {
+            member.extend_from_slice(field);
+            member.push(0);
+        }
+        if let Some(good) = hcrc {
+            let crc = (crc32fast::hash(&member) & 0xffff) as u16 ^ u16::from(!good);
+            member.extend(crc.to_le_bytes());
+        }
+        let body = gzip(data);
+        member.extend_from_slice(&body[10..]);
+        member
+    }
+
+    /// Review of #289 (5c): header fields of any length are accepted, as zlib
+    /// and the reference accept them, for every split (a 1 MiB limit used to
+    /// apply only while the field's NUL had not arrived), and FHCRC is
+    /// checked the same way however the header is split.
+    #[test]
+    fn header_fields_any_length_every_split() {
+        let long = vec![b'n'; 1_500_000];
+        let data = b">a\nACGT\n";
+        let cases = [
+            (member_with(data, None, Some(&long), None, None), None),
+            (
+                member_with(
+                    data,
+                    Some(&long[..65_535]),
+                    Some(b"x.fa"),
+                    Some(&long),
+                    Some(true),
+                ),
+                None,
+            ),
+            (
+                member_with(data, Some(b""), None, Some(b"c"), Some(true)),
+                None,
+            ),
+            (
+                member_with(data, Some(b"ab"), Some(b"x"), None, Some(false)),
+                Some(Code::R1GzipHeaderCrc),
+            ),
+        ];
+        for (member, failure) in cases {
+            for size in [1, 2, 3, 7, 11, 4096, 1 << 16, 1 << 20, member.len()] {
+                if size < 4096 && member.len() > 100_000 {
+                    continue;
+                }
+                match decode(&member, size) {
+                    Ok(out) => {
+                        assert_eq!(failure, None, "chunk {size}");
+                        assert_eq!(out, data, "chunk {size}");
+                    }
+                    Err(e) => assert_eq!(Some(e.code), failure, "chunk {size}"),
+                }
+            }
+        }
+    }
+
+    /// Review of #289 (5d): a header takes only its own bytes, so a whole
+    /// buffer of many members decodes without copying the rest of the input
+    /// once per member.
+    #[test]
+    fn many_members_in_one_push() {
+        let mut input = Vec::new();
+        let mut expected = Vec::new();
+        for i in 0..2000u32 {
+            let piece = format!(">s{i}\nACGT\n");
+            input.extend(gzip(piece.as_bytes()));
+            expected.extend_from_slice(piece.as_bytes());
+        }
+        assert_eq!(decode(&input, input.len()).unwrap(), expected);
+        assert_eq!(decode(&input, 5).unwrap(), expected);
     }
 
     #[test]

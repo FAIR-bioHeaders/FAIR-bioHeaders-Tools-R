@@ -16,8 +16,11 @@
 //! * the document bytes are written by [`crate::serialize::yaml`] /
 //!   [`crate::serialize::json`] — the same emitters `convert` uses;
 //! * the file-bound path delegates the checksum to
-//!   [`crate::Engine::combine_value`], which computes it over the
-//!   EXACT supplied sequence bytes.
+//!   [`crate::Engine::combine_value`], which computes it with combine
+//!   semantics over the emitted artifact's content (an existing header block
+//!   in the sequence is stripped and gzip/BGZF input is decoded first);
+//!   the separate `sequence_sha256` on [`Embedded`] is the digest of the
+//!   supplied buffer as given, framing included.
 //!
 //! # Metadata-only versus file-bound (FORMAT.md / #244 criterion 6)
 //!
@@ -29,8 +32,11 @@
 //!
 //! [`Engine::microdata_embed`] emits a file-bound FH* artifact only when the
 //! caller supplies the required sequence bytes; the checksum is then a real
-//! SHA-512/256 computed by the combine layer over those bytes, and the
-//! result carries the [`crate::combine::Combined`] evidence. Without the
+//! SHA-512/256 computed by the combine layer over the emitted artifact's
+//! content (combine semantics: an existing header block is stripped and
+//! gzip/BGZF input decoded first, exactly as `bioheaders combine` stamps a
+//! file), and the result carries the [`crate::combine::Combined`] evidence
+//! plus the supplied buffer's own SHA-256 as `sequence_sha256`. Without the
 //! bytes there is nothing to verify against, so the call refuses rather than
 //! stamping or claiming anything.
 //!
@@ -98,6 +104,10 @@ impl std::fmt::Display for ExportError {
             }
             ExportError::Metadata(CombineError::Engine(error)) => {
                 write!(f, "metadata contract: {error}")
+            }
+            // Not a verdict on the record: memory ran out writing it out.
+            ExportError::Metadata(CombineError::OutOfMemory(message)) => {
+                write!(f, "{message}")
             }
         }
     }
@@ -380,8 +390,11 @@ impl Engine {
 
     /// Emit a file-bound FH* artifact from the table: the record must pass
     /// metadata-document validation (an absent checksum is allowed), and the
-    /// checksum is computed and validated by the combine
-    /// layer over the EXACT `sequence` bytes. No sequence, no artifact —
+    /// checksum is computed and validated by the combine layer with combine
+    /// semantics — over the emitted artifact's content after an existing
+    /// header block is stripped and gzip/BGZF input decoded, not over the
+    /// raw supplied bytes (whose own digest is returned separately as
+    /// [`Embedded::sequence_sha256`]). No sequence, no artifact —
     /// this call cannot fabricate or carry forward a checksum.
     pub fn microdata_embed<'a>(
         &self,
@@ -461,5 +474,82 @@ impl Engine {
             format,
             engine: self.provenance().clone(),
         }
+    }
+}
+
+/// Build a [`Contract`] for `family` from the compiled-in bundle, so callers
+/// (notably the PyO3/Python binding) do not have to assemble schema roots by
+/// hand. The `current` root is the profile's current release; `releases` holds
+/// every bundle release that ships a schema for `family`.
+pub fn build_microdata_contract(family: Family) -> Contract<'static> {
+    use crate::selection::Bundle;
+    use std::collections::HashMap;
+    use std::sync::OnceLock;
+
+    static BUNDLE: OnceLock<Bundle> = OnceLock::new();
+    static CACHE: OnceLock<HashMap<String, serde_json::Value>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| {
+        let mut m = std::collections::HashMap::new();
+        for (name, bytes) in fair_bioheaders_tools_bundles::SCHEMAS {
+            if let Ok(v) = serde_json::from_slice::<serde_json::Value>(bytes) {
+                m.insert((*name).to_owned(), v);
+            }
+        }
+        m
+    });
+
+    let bundle = BUNDLE.get_or_init(Bundle::load);
+    let profile = crate::selection::Profile::load("python").expect("python profile");
+    let family_name = family.name();
+
+    // Current root = profile's current release.
+    let current_file = bundle
+        .releases
+        .get(&profile.current_release)
+        .and_then(|files| files.get(family_name))
+        .expect("current release ships this family");
+    let current = cache.get(current_file).expect("current schema cached");
+
+    // Releases: every bundle release that ships this family.
+    let mut releases: HashMap<&'static str, &'static serde_json::Value> = HashMap::new();
+    for (release, files) in &bundle.releases {
+        if let Some(file) = files.get(family_name) {
+            if let Some(json) = cache.get(file) {
+                releases.insert(release.as_str(), json);
+            }
+        }
+    }
+
+    Contract { current, releases }
+}
+
+impl Engine {
+    /// Export one article-table record as a metadata DOCUMENT, building the
+    /// contract from the compiled-in bundle for `family`. This is the
+    /// Python-facing entry point; the lower-level [`Engine::microdata_export`]
+    /// takes an explicit contract.
+    pub fn microdata_export_family(
+        &self,
+        text: &str,
+        family: Family,
+        format: ExportFormat,
+        limits: &Limits,
+    ) -> Result<Exported<'static>, ExportError> {
+        let contract = build_microdata_contract(family);
+        self.microdata_export(text, family, &contract, format, limits)
+    }
+
+    /// Emit a file-bound FH* artifact from the table, building the contract
+    /// from the compiled-in bundle for `family`. Python-facing entry point.
+    pub fn microdata_embed_family(
+        &self,
+        text: &str,
+        family: Family,
+        sequence: &[u8],
+        container: Container,
+        limits: &Limits,
+    ) -> Result<Embedded<'static>, ExportError> {
+        let contract = build_microdata_contract(family);
+        self.microdata_embed(text, family, &contract, sequence, container, limits)
     }
 }
