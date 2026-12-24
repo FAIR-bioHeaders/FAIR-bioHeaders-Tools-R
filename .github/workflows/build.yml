@@ -346,9 +346,10 @@ jobs:
           # As in the FHT job, the receipt is written by the R run itself, which re-digests
           # the vendored bytes against the registry pin before reading a single vector. The
           # literals below are a SECOND, independent statement of the same pins and counts:
-          # drift in either place fails the job. 55 of the 92 vectors are deliberately NOT
-          # run at the model layer - their verdicts turn on checker rules K3-K6/B1 that this
-          # package does not implement - and an empty or shrinking model layer fails here.
+          # drift in either place fails the job. 56 of the 92 vectors are deliberately NOT
+          # run at the model layer: their verdicts turn on unimplemented K3-K6 model checks
+          # or the B1 carrier selection/base schema/checksum boundary. An empty or shrinking
+          # comparable model layer fails here.
           # The suite is pinned by digest first and count second: the manifest digest and
           # the vector count are both asserted, because a count alone cannot see a step
           # that changes bytes without changing the count.
@@ -362,15 +363,15 @@ jobs:
           cat > "${RUNNER_TEMP:-.}/fhgm-expected.txt" <<'EXPECTED'
           vectorsInManifest=92
           vectorsEvaluated=92
-          vectorsRan=37
-          vectorsPassed=37
+          vectorsRan=36
+          vectorsPassed=36
           vectorsFailed=0
-          vectorsNotRun=55
-          vectorsNotRunWithReason=55
+          vectorsNotRun=56
+          vectorsNotRunWithReason=56
           vectorsNotRunUnlabelled=0
           baseLayerAgreement=92/92
           checksumLayerAgreement=92/92
-          modelLayerCompared=37
+          modelLayerCompared=36
           EXPECTED
           missing=0
           while IFS= read -r line; do
@@ -380,9 +381,9 @@ jobs:
             || { echo "the FHGM lane did not run against the pinned contract commit" >&2; missing=1; }
           grep -qx 'contractSha256=b7075e5872e0a5ffce5ae61c590ce182f1f219fa269413cad3b1a966753cfeae' "$receipt" \
             || { echo "the FHGM lane did not run against the pinned contract digest" >&2; missing=1; }
-          grep -qx 'suiteCommit=e8e26d7cb9024b83e474045291f56a46e57a1ecf' "$receipt" \
+          grep -qx 'suiteCommit=42862d9dcbeec8e40b127c1bbf1120f21fe16128' "$receipt" \
             || { echo "the FHGM suite is not the pinned revision" >&2; missing=1; }
-          grep -qx 'suiteManifestSha256=d42b621165951dc0eb94ec80ff1953aae72c62d668e7a88c5b48541e41d26a64' "$receipt" \
+          grep -qx 'suiteManifestSha256=9827a8749264228578c60b89fb6189ac9a7643edfac8431a6be615eac8cf0cd4' "$receipt" \
             || { echo "the FHGM suite manifest is not the pinned digest" >&2; missing=1; }
           grep -qx 'note=' "$receipt" || { echo "the receipt carries a note: $receipt" >&2; missing=1; }
           if [ "$missing" -ne 0 ]; then

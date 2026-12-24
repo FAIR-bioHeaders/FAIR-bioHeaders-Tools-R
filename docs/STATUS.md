@@ -1,9 +1,9 @@
 # STATUS — measured state of the R library
 
-## Current — 2026-11-20 deliberate development-pin repair
+## Current — 2026-12-22 FHGM suite re-vendor following the November 20 repair
 
-The user explicitly requested repair of the R #27 freshness failures. This
-supersedes earlier retain-pins dispositions for this PR, without adopting released
+The user explicitly requested repair of the R #27 freshness failures on November
+20; R #55 updates only the FHGM suite pin on December 22. Neither adopts released
 FHT/native FHGM forms. Released schemas, the v0.6.0 registry, the frozen 291
 payloads and the default golden remain unchanged. Older dated receipts below
 remain historical evidence, not the current development pin statement.
@@ -14,17 +14,20 @@ remain historical evidence, not the current development pin statement.
 | FHT suite | `e6ba1c737c9caddc53b99a4a107825d7a16a4765` | `d0147d3ad97c0fad` | 89,146 bytes / 93 vectors |
 | FHGM record, unchanged | `06176262f9824f26d974a15d8feeebde1fbeb0a8` | `b7075e5872e0a5ff` | 11,522 bytes |
 | FHGM overlay, unchanged | `019bc29e32ce225791053dd2ce323bb91f304ce1` | `533b3120f4a86590` | 3,191 bytes |
-| FHGM suite | `e8e26d7cb9024b83e474045291f56a46e57a1ecf` | `d42b621165951dc0` | 113,389 bytes / 92 vectors |
+| FHGM suite | `42862d9dcbeec8e40b127c1bbf1120f21fe16128` | `9827a87492642285` | 113,794 bytes / 92 vectors |
 
 Content-addressed GitHub API base64 payloads were measured and compared with
-independent private-clone git objects. FHT main was `188bda6c...`; FHGM main was
-`bebcc4db...`; file last-touch pins stay distinct from those observation heads.
+independent private-clone git objects for the November 20 repair. FHT main then
+was `188bda6c...`; FHGM main was `bebcc4db...`. The December 22 FHGM suite
+re-vendor observed main `c71a9b53...`; file last-touch pins stay distinct from
+those observation heads.
 The existing vendor helper staged the data and provenance together, preserving
 previous pin records on actual byte changes. No upstream vector was edited here.
 
-Current development evidence: FHT **93/93**; FHGM **37 compared / 55 not-run of 92**,
+Current development evidence: FHT **93/93**; FHGM **36 compared / 56 not-run of 92**,
 with base **92/92** and checksum **92/92**. The supported FHGM model scope remains
-K1/K2; K3–K6/B1 remain gaps with named reasons, not manufactured passes. The
+K1/K2; K3–K6 model gaps and the B1 carrier boundary remain named not-run
+reasons, not manufactured passes. The
 new FHT suite exposed two previously accepted invalid BUSCO sums. C1 now rejects
 both sum directions, accepts integral numeric values, defers missing/ill-typed
 counts to schema checks, and uses exact bounded subtraction. Numeric counts above
@@ -32,7 +35,8 @@ counts to schema checks, and uses exact bounded subtraction. Numeric counts abov
 maximum; a raw YAML rounding regression proves no arithmetic pass is credited.
 
 All full-suite and current-head CI receipts remain separate from these development
-counts. Source/measurement evidence for this repair is coordinated on R #27.
+counts. Source/measurement evidence for the November repair is coordinated on R
+#27 and for the December FHGM suite refresh on R #55.
 See `docs/NATIVE-ACCEPTANCE.md` for the exact partial-model boundary and pinned
 upstream context links. The following dated sections describe previous snapshots.
 

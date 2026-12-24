@@ -1,8 +1,9 @@
 # Capability matrix: type × operation × serialization × contract version
 
-Status date: **2026-11-20**, after the user-requested development-pin refresh:
+Status date: **2026-12-22**, after the FHGM development-suite re-vendor (the FHT pin remains
+from the November 20 refresh):
 FHT contract `eb6c36d3` / 93-vector suite `e6ba1c73`; FHGM record contract
-`06176262` remains unchanged / 92-vector suite `e8e26d7c`.
+`06176262` remains unchanged / 92-vector suite `42862d9d`.
 This file is generated from `bh_capability()` by `tools/render_capability_matrix.R`;
 CI re-renders it and refuses drift between the code and this published table.
 
@@ -19,11 +20,11 @@ arithmetic up to `2^53 - 1` per count; larger values raise `bh_limit` rather tha
 crediting rounded equality. This consumer limit is not a schema maximum. Schema validation still decides count types and requiredness. Its
 93-vector development suite has no `candidate-unreviewed` entries at this pin.
 FHGM compares base and checksum on all 92 vectors and the implemented K1/K2
-model scope on 37 (6 expected passes and 31 expected rejections). The other 55
-are explicitly not-run at the model layer with named gaps: K3 occurs in 8, K4
-in 18, K5 in 8, K6 in 21 and B1 in 3; categories overlap. Passing base/checksum
-or a record schema never substitutes for those missing predicates or a full
-model verdict. The new owning manifest distinguishes historical `layers.model`
+model scope on 36 (6 expected passes and 30 expected rejections). The other 56
+are explicitly not-run at the model layer with named reasons: K3 occurs in 8, K4
+in 18, K5 in 8, K6 in 21 and the distinct B1 carrier boundary in 4; categories
+overlap. Passing base/checksum or a record schema never substitutes for missing
+model predicates or earns a full model verdict. The new owning manifest distinguishes historical `layers.model`
 process outcomes from earned full-model evidence. This partial consumer reports
 its actual scope rather than inheriting a complete model pass from either.
 
